@@ -1,0 +1,47 @@
+#!/usr/bin/env sh
+set -eu
+
+echo "============================================================"
+echo "[PRE-COMMIT] Validando pruebas y calidad antes de commit..."
+echo "============================================================"
+
+if ! command -v cargo >/dev/null 2>&1; then
+  echo ""
+  echo "[BLOQUEADO] 'cargo' no está instalado o no está en el PATH."
+  echo "No se puede hacer commit sin ejecutar y aprobar los tests."
+  echo "Instala Rust desde https://rustup.rs y vuelve a intentarlo."
+  exit 1
+fi
+
+echo "[1/3] Verificando formato (cargo fmt --all -- --check)..."
+if cargo fmt --version >/dev/null 2>&1; then
+  if ! cargo fmt --all -- --check; then
+    echo ""
+    echo "[BLOQUEADO] El formato del código no cumple rustfmt."
+    echo "Ejecuta 'cargo fmt --all' y revisa los cambios antes de hacer commit."
+    exit 1
+  fi
+else
+  echo "[AVISO] rustfmt no encontrado; omitiendo verificación de formato."
+fi
+
+echo "[2/3] Verificando linter (cargo clippy)..."
+if cargo clippy --version >/dev/null 2>&1; then
+  if ! cargo clippy --workspace --all-targets -- -D warnings; then
+    echo ""
+    echo "[BLOQUEADO] Clippy reportó advertencias o errores. Corrige antes de hacer commit."
+    exit 1
+  fi
+else
+  echo "[AVISO] clippy no encontrado; omitiendo linter local (CI lo exigirá)."
+fi
+
+echo "[3/3] Ejecutando suite de tests (cargo test --workspace)..."
+if ! cargo test --workspace; then
+  echo ""
+  echo "[BLOQUEADO] Uno o más tests fallaron. NO PROCEDER con el commit."
+  exit 1
+fi
+
+echo ""
+echo "[OK] Todos los checks y tests pasaron. Commit permitido."
