@@ -1,0 +1,20 @@
+[package]
+name = "uno-mercy-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "uno_mercy_client_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+engine-core = { path = "../../../crates/engine-core" }
+game-uno-nomercy = { path = "../../../crates/game-uno-nomercy" }
+tauri = { version = "2", features = [] }
+serde.workspace = true
+serde_json.workspace = true
+rand.workspace = true

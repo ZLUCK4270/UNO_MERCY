@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    height: 100%;
+  }
+
+  body {
+    background:
+      radial-gradient(circle at 50% 18%, rgba(225, 29, 72, 0.14), transparent 55%),
+      radial-gradient(circle at 80% 85%, rgba(37, 99, 235, 0.14), transparent 55%),
+      #090d16;
+    font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    overscroll-behavior: none;
+  }
+}
+
+/* Custom thin horizontal scrollbar for mobile card fan */
+.hand-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+.hand-scroll::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.5);
+  border-radius: 9999px;
+}
+.hand-scroll::-webkit-scrollbar-thumb {
+  background: rgba(148, 163, 184, 0.35);
+  border-radius: 9999px;
+}
