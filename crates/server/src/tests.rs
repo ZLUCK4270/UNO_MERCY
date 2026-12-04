@@ -72,6 +72,17 @@ async fn health_and_games_endpoints_return_ok() {
     assert_eq!(json["status"], "ok");
     assert_eq!(json["db"], "ok");
 
+    let root_resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(root_resp.status(), StatusCode::OK);
+    let root_body = root_resp.into_body().collect().await.unwrap().to_bytes();
+    let root_json: Value = serde_json::from_slice(&root_body).unwrap();
+    assert_eq!(root_json["status"], "ok");
+    assert_eq!(root_json["db"], "ok");
+
     let games_resp = app
         .oneshot(
             Request::builder()

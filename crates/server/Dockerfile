@@ -15,7 +15,7 @@ RUN apt-get update && apt-get install -y ca-certificates libsqlite3-0 curl && rm
 
 COPY --from=builder /app/target/release/server /usr/local/bin/uno-mercy-server
 
-RUN groupadd --system appuser && useradd --system --gid appuser --create-home appuser \
+RUN useradd -m -u 1000 appuser \
     && mkdir -p /app/data \
     && chown -R appuser:appuser /app
 

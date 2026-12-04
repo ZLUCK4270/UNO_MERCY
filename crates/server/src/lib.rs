@@ -38,6 +38,7 @@ pub fn build_router_with_cors(
     };
 
     Router::new()
+        .route("/", get(routes::health))
         .route("/health", get(routes::health))
         .route("/api/games", get(routes::list_games))
         .route("/api/rooms", get(routes::list_rooms))

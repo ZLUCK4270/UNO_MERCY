@@ -50,15 +50,21 @@ Se endureció el servidor autoritativo (`crates/server`) para entorno productivo
    - El cliente convierte automáticamente `http://...` a `ws://.../ws` y mantiene la sesión viva cada `25s`.
 
 ## 5. Guía rápida: Deploy gratuito en la nube (`wss://`)
-- **Opción A — Fly.io (con SQLite persistente en volumen `/app/data`):**
+- **Opción Principal 100% Gratuita (sin tarjeta) — Railway Free (`railway.json`):**
+  1. Entrar a https://railway.com e iniciar sesión con GitHub.
+  2. Tocar **New Project → Deploy from GitHub repo**, elegir `ZLUCK4270/UNO_MERCY` y seleccionar la rama **`Luciano`** (detecta automáticamente `railway.json` y `crates/server/Dockerfile`).
+  3. Una vez compilado, ir a **Settings → Networking → Generate Domain** (puerto detectado `3000`).
+  4. Copiar el dominio público (`https://<tu-servicio>.up.railway.app`) en el campo **Servidor** de UNO Mercy (`WebSocketTransport` conecta por `wss://.../ws`, y nuestro ping cada `25s` mantiene la sala activa mientras haya jugadores).
+  *(Nota: Hugging Face Spaces movió el SDK Docker a plan de pago (`Paid`), por lo que quedó descartado para el tier gratuito).*
+- **Opción Alternativa — Fly.io (con SQLite persistente en volumen `/app/data`, requiere tarjeta):**
   1. Instalar `flyctl` e iniciar sesión (`fly auth login`).
   2. Crear el volumen gratuito en tu región (`gru` / la más cercana): `fly volumes create uno_mercy_data --size 1 --region gru`.
   3. Desplegar desde la raíz del repo: `fly deploy`.
   4. Usar la URL `https://<tu-app>.fly.dev` en el campo **Servidor** de UNO Mercy (`WebSocketTransport` usa `wss://.../ws` automático).
-- **Opción B — Render (Blueprint desde GitHub):**
+- **Opción Alternativa — Render (Blueprint desde GitHub, sin tarjeta):**
   1. Conectar el repositorio en Render → **New + → Blueprint** (detecta `render.yaml` en la raíz).
   2. Configurar opcionalmente `CORS_ORIGINS` si querés limitar orígenes web.
-  3. Copiar la URL `https://<servicio>.onrender.com` en el cliente. *(Nota: el plan free de Render usa disco efímero y suspende tras inactividad; Fly.io con `[mounts]` conserva SQLite entre reinicios.)*
+  3. Copiar la URL `https://<servicio>.onrender.com` en el cliente. *(Nota: el plan free de Render duerme tras 15 min de inactividad.)*
 
 ## 6. Qué falta hacer
 - Probar físicamente una partida PC ↔ Android usando tu IP LAN o desplegar el servidor en Fly.io / Render y hacer el commit correspondiente a este bloque.
