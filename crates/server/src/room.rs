@@ -11,6 +11,7 @@ use rand::{Rng, SeedableRng};
 use serde_json::Value;
 use tokio::sync::{mpsc, Mutex, RwLock};
 use tracing::warn;
+use uuid::Uuid;
 
 use crate::db::Database;
 use crate::protocol::{ClientMessage, RoomPlayerInfo, RoomSummary, ServerMessage};
@@ -30,6 +31,7 @@ struct RoomSeat {
     kind: PlayerKind,
     connection_id: Option<String>,
     sender: Option<mpsc::UnboundedSender<ServerMessage>>,
+    reconnect_token: Option<String>,
 }
 
 enum ActiveGame {
@@ -63,6 +65,28 @@ impl ActiveGame {
         match self {
             ActiveGame::UnoNoMercy { bots, .. } => {
                 bots.get(&turn).map(|b| (turn, b.think_delay_ms()))
+            }
+        }
+    }
+
+    fn is_bot_controlled(&self, player: PlayerId) -> bool {
+        match self {
+            ActiveGame::UnoNoMercy { bots, .. } => bots.contains_key(&player),
+        }
+    }
+
+    fn set_bot_takeover(&mut self, player: PlayerId, difficulty: BotDifficulty) {
+        match self {
+            ActiveGame::UnoNoMercy { bots, .. } => {
+                bots.insert(player, UnoBot::new(difficulty));
+            }
+        }
+    }
+
+    fn clear_bot_takeover(&mut self, player: PlayerId) {
+        match self {
+            ActiveGame::UnoNoMercy { bots, .. } => {
+                bots.remove(&player);
             }
         }
     }
@@ -134,6 +158,9 @@ pub struct Room {
     seats: Vec<RoomSeat>,
     active_game: Option<ActiveGame>,
     match_recorded: bool,
+    active_bot_driver_id: Option<u64>,
+    next_bot_driver_id: u64,
+    game_generation: u64,
 }
 
 impl Room {
@@ -159,6 +186,18 @@ impl Room {
                     },
                 })
                 .collect(),
+        }
+    }
+
+    fn has_connected_human(&self) -> bool {
+        self.seats
+            .iter()
+            .any(|s| matches!(s.kind, PlayerKind::Human) && s.sender.is_some())
+    }
+
+    fn release_bot_driver(&mut self, driver_id: u64) {
+        if self.active_bot_driver_id == Some(driver_id) {
+            self.active_bot_driver_id = None;
         }
     }
 
@@ -199,6 +238,7 @@ pub struct AppState {
     pub connections: RwLock<HashMap<String, ConnectionHandle>>,
     pub db: Database,
     pub bot_delay_scale: f64,
+    pub disconnect_grace_secs: u64,
 }
 
 impl AppState {
@@ -208,11 +248,17 @@ impl AppState {
             connections: RwLock::new(HashMap::new()),
             db,
             bot_delay_scale: 1.0,
+            disconnect_grace_secs: 120,
         }
     }
 
     pub fn with_bot_delay_scale(mut self, scale: f64) -> Self {
         self.bot_delay_scale = scale.max(0.0);
+        self
+    }
+
+    pub fn with_disconnect_grace_secs(mut self, secs: u64) -> Self {
+        self.disconnect_grace_secs = secs;
         self
     }
 
@@ -231,7 +277,7 @@ impl AppState {
         );
     }
 
-    pub async fn unregister_connection(&self, conn_id: &str) {
+    pub async fn unregister_connection(self: &Arc<Self>, conn_id: &str) {
         let removed = self.connections.write().await.remove(conn_id);
         if let Some(handle) = removed {
             if let Some(code) = handle.room_code {
@@ -299,7 +345,7 @@ impl AppState {
     }
 
     pub async fn create_room(
-        &self,
+        self: &Arc<Self>,
         conn_id: &str,
         player_name: String,
         game_id: String,
@@ -348,6 +394,7 @@ impl AppState {
 
         let host_id = PlayerId(0);
         let clean_name = Self::sanitize_name(&player_name, "Anfitrión");
+        let reconnect_token = Uuid::new_v4().to_string();
         let (code, summary) = {
             let mut rooms = self.rooms.write().await;
             let code = Self::generate_room_code(&rooms);
@@ -364,9 +411,13 @@ impl AppState {
                     kind: PlayerKind::Human,
                     connection_id: Some(conn_id.to_string()),
                     sender: Some(sender.clone()),
+                    reconnect_token: Some(reconnect_token.clone()),
                 }],
                 active_game: None,
                 match_recorded: false,
+                active_bot_driver_id: None,
+                next_bot_driver_id: 0,
+                game_generation: 0,
             };
             let summary = room.summary();
             rooms.insert(code.clone(), Arc::new(Mutex::new(room)));
@@ -381,10 +432,11 @@ impl AppState {
         let _ = sender.send(ServerMessage::RoomCreated {
             room: summary,
             your_player_id: host_id,
+            reconnect_token: Some(reconnect_token),
         });
     }
 
-    pub async fn join_room(&self, conn_id: &str, raw_code: String, player_name: String) {
+    pub async fn join_room(self: &Arc<Self>, conn_id: &str, raw_code: String, player_name: String) {
         let code = raw_code.trim().to_uppercase();
         let prev_room = self
             .connections
@@ -416,34 +468,40 @@ impl AppState {
             return;
         };
 
-        let (player_id, summary, recipients) = {
+        let join_result = {
             let mut room = room_arc.lock().await;
             if room.active_game.is_some() {
-                self.send_error(conn_id, "game_already_started", "La partida ya comenzó")
-                    .await;
+                Err(("game_already_started", "La partida ya comenzó"))
+            } else if room.seats.len() >= room.max_players {
+                Err(("room_full", "La sala está llena"))
+            } else {
+                let pid = PlayerId(room.next_player_id);
+                room.next_player_id += 1;
+                let clean_name =
+                    Self::sanitize_name(&player_name, &format!("Jugador {}", pid.0 + 1));
+                let token = Uuid::new_v4().to_string();
+
+                room.seats.push(RoomSeat {
+                    id: pid,
+                    name: clean_name,
+                    kind: PlayerKind::Human,
+                    connection_id: Some(conn_id.to_string()),
+                    sender: Some(sender.clone()),
+                    reconnect_token: Some(token.clone()),
+                });
+
+                let summary = room.summary();
+                let recipients = room.human_senders();
+                Ok((pid, token, summary, recipients))
+            }
+        };
+
+        let (player_id, reconnect_token, summary, recipients) = match join_result {
+            Ok(data) => data,
+            Err((err_code, msg)) => {
+                self.send_error(conn_id, err_code, msg).await;
                 return;
             }
-            if room.seats.len() >= room.max_players {
-                self.send_error(conn_id, "room_full", "La sala está llena")
-                    .await;
-                return;
-            }
-
-            let pid = PlayerId(room.next_player_id);
-            room.next_player_id += 1;
-            let clean_name = Self::sanitize_name(&player_name, &format!("Jugador {}", pid.0 + 1));
-
-            room.seats.push(RoomSeat {
-                id: pid,
-                name: clean_name,
-                kind: PlayerKind::Human,
-                connection_id: Some(conn_id.to_string()),
-                sender: Some(sender.clone()),
-            });
-
-            let summary = room.summary();
-            let recipients = room.human_senders();
-            (pid, summary, recipients)
         };
 
         if let Some(conn) = self.connections.write().await.get_mut(conn_id) {
@@ -456,11 +514,199 @@ impl AppState {
                 let _ = tx.send(ServerMessage::RoomJoined {
                     room: summary.clone(),
                     your_player_id: player_id,
+                    reconnect_token: Some(reconnect_token.clone()),
                 });
             } else {
                 let _ = tx.send(ServerMessage::RoomUpdated {
                     room: summary.clone(),
                 });
+            }
+        }
+    }
+
+    pub async fn reconnect_room(
+        self: &Arc<Self>,
+        conn_id: &str,
+        raw_code: String,
+        reconnect_token: String,
+    ) {
+        let code = raw_code.trim().to_uppercase();
+        let token = reconnect_token.trim().to_string();
+        if code.is_empty() || token.is_empty() {
+            self.send_error(
+                conn_id,
+                "invalid_reconnect_token",
+                "Código o token de reconexión inválido",
+            )
+            .await;
+            return;
+        }
+
+        let prev_room = self
+            .connections
+            .read()
+            .await
+            .get(conn_id)
+            .and_then(|c| c.room_code.clone());
+        if let Some(prev) = prev_room {
+            if prev != code {
+                self.detach_from_room(conn_id, &prev, true).await;
+            }
+        }
+
+        let sender = match self.connections.read().await.get(conn_id) {
+            Some(c) => c.sender.clone(),
+            None => return,
+        };
+
+        let room_arc = {
+            let rooms = self.rooms.read().await;
+            rooms.get(&code).cloned()
+        };
+
+        let Some(room_arc) = room_arc else {
+            self.send_error(
+                conn_id,
+                "room_not_found",
+                format!("La sala {code} ya no existe"),
+            )
+            .await;
+            return;
+        };
+
+        enum ReconnectOutcome {
+            InvalidToken,
+            Attached {
+                seat_id: PlayerId,
+                old_conn_id: Option<String>,
+                outbound: Vec<(mpsc::UnboundedSender<ServerMessage>, ServerMessage)>,
+                resume_bots: bool,
+            },
+        }
+
+        let outcome = {
+            let mut room = room_arc.lock().await;
+            if let Some(idx) = room.seats.iter().position(|s| {
+                matches!(s.kind, PlayerKind::Human)
+                    && s.reconnect_token.as_deref() == Some(token.as_str())
+            }) {
+                let seat_id = room.seats[idx].id;
+                let old_conn_id = room.seats[idx].connection_id.take();
+                room.seats[idx].connection_id = Some(conn_id.to_string());
+                room.seats[idx].sender = Some(sender.clone());
+
+                if let Some(active) = room.active_game.as_mut() {
+                    active.clear_bot_takeover(seat_id);
+                }
+
+                let summary = room.summary();
+                let mut outbound = Vec::new();
+                outbound.push((
+                    sender.clone(),
+                    ServerMessage::RoomJoined {
+                        room: summary.clone(),
+                        your_player_id: seat_id,
+                        reconnect_token: Some(token),
+                    },
+                ));
+
+                for (other_id, tx) in room.human_senders() {
+                    if other_id != seat_id {
+                        outbound.push((
+                            tx,
+                            ServerMessage::RoomUpdated {
+                                room: summary.clone(),
+                            },
+                        ));
+                    }
+                }
+
+                let mut resume_bots = false;
+                if let Some(active) = room.active_game.as_ref() {
+                    let game_id = active.game_id().to_string();
+                    outbound.push((
+                        sender.clone(),
+                        ServerMessage::GameStarted {
+                            game_id,
+                            your_player_id: seat_id,
+                        },
+                    ));
+                    if let Ok((view, valid_actions)) = active.view_and_actions_json(seat_id) {
+                        outbound.push((
+                            sender.clone(),
+                            ServerMessage::GameState {
+                                view,
+                                valid_actions,
+                            },
+                        ));
+                    }
+                    match active.status() {
+                        GameStatus::Finished { winner, reason } => {
+                            let winner_name = room.player_name(winner);
+                            outbound.push((
+                                sender,
+                                ServerMessage::GameFinished {
+                                    winner,
+                                    winner_name,
+                                    reason,
+                                },
+                            ));
+                        }
+                        GameStatus::InProgress => {
+                            resume_bots = true;
+                        }
+                    }
+                }
+
+                ReconnectOutcome::Attached {
+                    seat_id,
+                    old_conn_id,
+                    outbound,
+                    resume_bots,
+                }
+            } else {
+                ReconnectOutcome::InvalidToken
+            }
+        };
+
+        match outcome {
+            ReconnectOutcome::InvalidToken => {
+                self.send_error(
+                    conn_id,
+                    "invalid_reconnect_token",
+                    "Tu sesión en esa sala expiró o es inválida",
+                )
+                .await;
+            }
+            ReconnectOutcome::Attached {
+                seat_id,
+                old_conn_id,
+                outbound,
+                resume_bots,
+            } => {
+                {
+                    let mut conns = self.connections.write().await;
+                    if let Some(old_id) = old_conn_id {
+                        if old_id != conn_id {
+                            if let Some(old_handle) = conns.get_mut(&old_id) {
+                                old_handle.room_code = None;
+                                old_handle.player_id = None;
+                            }
+                        }
+                    }
+                    if let Some(conn) = conns.get_mut(conn_id) {
+                        conn.room_code = Some(code);
+                        conn.player_id = Some(seat_id);
+                    }
+                }
+
+                for (tx, msg) in outbound {
+                    let _ = tx.send(msg);
+                }
+
+                if resume_bots {
+                    self.spawn_bot_driver(Arc::clone(&room_arc));
+                }
             }
         }
     }
@@ -482,38 +728,42 @@ impl AppState {
             return;
         };
 
-        let (summary, recipients) = {
+        let result = {
             let mut room = room_arc.lock().await;
             if room.host_id != pid {
-                self.send_error(conn_id, "not_host", "Solo el anfitrión puede agregar bots")
-                    .await;
-                return;
+                Err(("not_host", "Solo el anfitrión puede agregar bots"))
+            } else if room.active_game.is_some() {
+                Err(("game_already_started", "La partida ya comenzó"))
+            } else {
+                let mut bot_num = room
+                    .seats
+                    .iter()
+                    .filter(|s| matches!(s.kind, PlayerKind::Bot(_)))
+                    .count()
+                    + 1;
+                while room.seats.len() < room.max_players {
+                    let bot_id = PlayerId(room.next_player_id);
+                    room.next_player_id += 1;
+                    room.seats.push(RoomSeat {
+                        id: bot_id,
+                        name: format!("Bot-{bot_num}"),
+                        kind: PlayerKind::Bot(difficulty),
+                        connection_id: None,
+                        sender: None,
+                        reconnect_token: None,
+                    });
+                    bot_num += 1;
+                }
+                Ok((room.summary(), room.human_senders()))
             }
-            if room.active_game.is_some() {
-                self.send_error(conn_id, "game_already_started", "La partida ya comenzó")
-                    .await;
-                return;
-            }
+        };
 
-            let mut bot_num = room
-                .seats
-                .iter()
-                .filter(|s| matches!(s.kind, PlayerKind::Bot(_)))
-                .count()
-                + 1;
-            while room.seats.len() < room.max_players {
-                let bot_id = PlayerId(room.next_player_id);
-                room.next_player_id += 1;
-                room.seats.push(RoomSeat {
-                    id: bot_id,
-                    name: format!("Bot-{bot_num}"),
-                    kind: PlayerKind::Bot(difficulty),
-                    connection_id: None,
-                    sender: None,
-                });
-                bot_num += 1;
+        let (summary, recipients) = match result {
+            Ok(data) => data,
+            Err((code, msg)) => {
+                self.send_error(conn_id, code, msg).await;
+                return;
             }
-            (room.summary(), room.human_senders())
         };
 
         for (_, tx) in recipients {
@@ -530,21 +780,24 @@ impl AppState {
             return;
         };
 
-        let (summary, recipients) = {
+        let result = {
             let mut room = room_arc.lock().await;
             if room.host_id != pid {
-                self.send_error(conn_id, "not_host", "Solo el anfitrión puede quitar bots")
-                    .await;
-                return;
+                Err(("not_host", "Solo el anfitrión puede quitar bots"))
+            } else if room.active_game.is_some() {
+                Err(("game_already_started", "La partida ya comenzó"))
+            } else {
+                room.seats.retain(|s| !matches!(s.kind, PlayerKind::Bot(_)));
+                Ok((room.summary(), room.human_senders()))
             }
-            if room.active_game.is_some() {
-                self.send_error(conn_id, "game_already_started", "La partida ya comenzó")
-                    .await;
-                return;
-            }
+        };
 
-            room.seats.retain(|s| !matches!(s.kind, PlayerKind::Bot(_)));
-            (room.summary(), room.human_senders())
+        let (summary, recipients) = match result {
+            Ok(data) => data,
+            Err((code, msg)) => {
+                self.send_error(conn_id, code, msg).await;
+                return;
+            }
         };
 
         for (_, tx) in recipients {
@@ -561,107 +814,256 @@ impl AppState {
             return;
         };
 
-        let outbound: Vec<(mpsc::UnboundedSender<ServerMessage>, ServerMessage)> = {
+        let start_result = {
             let mut room = room_arc.lock().await;
-            if room.host_id != pid {
-                self.send_error(
-                    conn_id,
-                    "not_host",
-                    "Solo el anfitrión puede iniciar la partida",
-                )
-                .await;
-                return;
-            }
-            if room.active_game.is_some() {
-                self.send_error(
-                    conn_id,
-                    "game_already_started",
-                    "La partida ya está en curso",
-                )
-                .await;
-                return;
-            }
-
             let meta = UnoNoMercyGame::meta();
-            if room.seats.len() < meta.min_players {
-                self.send_error(
-                    conn_id,
+            if room.host_id != pid {
+                Err((
+                    "not_host",
+                    "Solo el anfitrión puede iniciar la partida".to_string(),
+                ))
+            } else if room.active_game.is_some() {
+                Err((
+                    "game_already_started",
+                    "La partida ya está en curso".to_string(),
+                ))
+            } else if room.seats.len() < meta.min_players {
+                Err((
                     "not_enough_players",
                     format!(
                         "Se necesitan al menos {} jugadores (o rellena con bots)",
                         meta.min_players
                     ),
-                )
-                .await;
+                ))
+            } else {
+                let player_configs: Vec<PlayerConfig> = room
+                    .seats
+                    .iter()
+                    .map(|s| PlayerConfig {
+                        id: s.id,
+                        name: s.name.clone(),
+                        kind: s.kind,
+                    })
+                    .collect();
+
+                let mut bots = HashMap::new();
+                for s in &room.seats {
+                    if let PlayerKind::Bot(diff) = s.kind {
+                        bots.insert(s.id, UnoBot::new(diff));
+                    }
+                }
+
+                let seed: u64 = StdRng::from_entropy().gen();
+                match UnoNoMercyGame::new_game(player_configs, UnoConfig::default(), seed) {
+                    Ok(game) => {
+                        let active = ActiveGame::UnoNoMercy { game, bots };
+                        let game_id = active.game_id().to_string();
+                        room.game_generation += 1;
+                        room.active_bot_driver_id = None;
+                        room.match_recorded = false;
+                        room.active_game = Some(active);
+
+                        let mut msgs = Vec::new();
+                        let summary = room.summary();
+                        let active_ref = room.active_game.as_ref().expect("active_game just set");
+
+                        for (human_id, tx) in room.human_senders() {
+                            msgs.push((
+                                tx.clone(),
+                                ServerMessage::RoomUpdated {
+                                    room: summary.clone(),
+                                },
+                            ));
+                            msgs.push((
+                                tx.clone(),
+                                ServerMessage::GameStarted {
+                                    game_id: game_id.clone(),
+                                    your_player_id: human_id,
+                                },
+                            ));
+                            if let Ok((view, valid_actions)) =
+                                active_ref.view_and_actions_json(human_id)
+                            {
+                                msgs.push((
+                                    tx,
+                                    ServerMessage::GameState {
+                                        view,
+                                        valid_actions,
+                                    },
+                                ));
+                            }
+                        }
+
+                        Ok(msgs)
+                    }
+                    Err(err) => Err(("start_failed", err.to_string())),
+                }
+            }
+        };
+
+        let outbound = match start_result {
+            Ok(msgs) => msgs,
+            Err((code, msg)) => {
+                self.send_error(conn_id, code, msg).await;
                 return;
             }
-
-            let player_configs: Vec<PlayerConfig> = room
-                .seats
-                .iter()
-                .map(|s| PlayerConfig {
-                    id: s.id,
-                    name: s.name.clone(),
-                    kind: s.kind,
-                })
-                .collect();
-
-            let mut bots = HashMap::new();
-            for s in &room.seats {
-                if let PlayerKind::Bot(diff) = s.kind {
-                    bots.insert(s.id, UnoBot::new(diff));
-                }
-            }
-
-            let seed: u64 = StdRng::from_entropy().gen();
-            let game = match UnoNoMercyGame::new_game(player_configs, UnoConfig::default(), seed) {
-                Ok(g) => g,
-                Err(err) => {
-                    self.send_error(conn_id, "start_failed", err.to_string())
-                        .await;
-                    return;
-                }
-            };
-
-            let active = ActiveGame::UnoNoMercy { game, bots };
-            let game_id = active.game_id().to_string();
-            let mut msgs = Vec::new();
-            let summary = room.summary();
-
-            for (human_id, tx) in room.human_senders() {
-                msgs.push((
-                    tx.clone(),
-                    ServerMessage::RoomUpdated {
-                        room: summary.clone(),
-                    },
-                ));
-                msgs.push((
-                    tx.clone(),
-                    ServerMessage::GameStarted {
-                        game_id: game_id.clone(),
-                        your_player_id: human_id,
-                    },
-                ));
-                if let Ok((view, valid_actions)) = active.view_and_actions_json(human_id) {
-                    msgs.push((
-                        tx,
-                        ServerMessage::GameState {
-                            view,
-                            valid_actions,
-                        },
-                    ));
-                }
-            }
-
-            room.active_game = Some(active);
-            msgs
         };
 
         for (tx, msg) in outbound {
             let _ = tx.send(msg);
         }
 
-        self.drive_bot_turns(&room_arc).await;
+        self.spawn_bot_driver(Arc::clone(&room_arc));
+    }
+
+    pub async fn rematch(self: &Arc<Self>, conn_id: &str) {
+        let Some((_, pid, room_arc)) = self.get_conn_room(conn_id).await else {
+            self.send_error(conn_id, "not_in_room", "No estás dentro de una sala")
+                .await;
+            return;
+        };
+
+        enum RematchOutcome {
+            Error(&'static str, String),
+            BackToLobby {
+                outbound: Vec<(mpsc::UnboundedSender<ServerMessage>, ServerMessage)>,
+            },
+            Started {
+                outbound: Vec<(mpsc::UnboundedSender<ServerMessage>, ServerMessage)>,
+            },
+        }
+
+        let outcome = {
+            let mut room = room_arc.lock().await;
+            if room.host_id != pid {
+                RematchOutcome::Error(
+                    "not_host",
+                    "Solo el anfitrión puede iniciar la revancha".to_string(),
+                )
+            } else {
+                let is_finished = room
+                    .active_game
+                    .as_ref()
+                    .is_some_and(|g| matches!(g.status(), GameStatus::Finished { .. }));
+                if !is_finished {
+                    RematchOutcome::Error(
+                        "game_not_finished",
+                        "La partida actual todavía no terminó".to_string(),
+                    )
+                } else {
+                    // Prune disconnected human seats before restarting.
+                    room.seats
+                        .retain(|s| !matches!(s.kind, PlayerKind::Human) || s.sender.is_some());
+
+                    let meta = UnoNoMercyGame::meta();
+                    if room.seats.len() < meta.min_players {
+                        room.active_game = None;
+                        room.match_recorded = false;
+                        room.game_generation += 1;
+                        room.active_bot_driver_id = None;
+                        let summary = room.summary();
+                        let mut outbound = Vec::new();
+                        for (human_id, tx) in room.human_senders() {
+                            outbound.push((
+                                tx.clone(),
+                                ServerMessage::RoomUpdated {
+                                    room: summary.clone(),
+                                },
+                            ));
+                            if human_id == pid {
+                                outbound.push((
+                                    tx,
+                                    ServerMessage::Error {
+                                        code: "not_enough_players".to_string(),
+                                        message: "Se necesitan al menos 2 jugadores conectados para la revancha; volviste al lobby".to_string(),
+                                    },
+                                ));
+                            }
+                        }
+                        RematchOutcome::BackToLobby { outbound }
+                    } else {
+                        let player_configs: Vec<PlayerConfig> = room
+                            .seats
+                            .iter()
+                            .map(|s| PlayerConfig {
+                                id: s.id,
+                                name: s.name.clone(),
+                                kind: s.kind,
+                            })
+                            .collect();
+
+                        let mut bots = HashMap::new();
+                        for s in &room.seats {
+                            if let PlayerKind::Bot(diff) = s.kind {
+                                bots.insert(s.id, UnoBot::new(diff));
+                            }
+                        }
+
+                        let seed: u64 = StdRng::from_entropy().gen();
+                        match UnoNoMercyGame::new_game(player_configs, UnoConfig::default(), seed) {
+                            Ok(game) => {
+                                let active = ActiveGame::UnoNoMercy { game, bots };
+                                let game_id = active.game_id().to_string();
+                                room.game_generation += 1;
+                                room.active_bot_driver_id = None;
+                                room.match_recorded = false;
+                                room.active_game = Some(active);
+
+                                let summary = room.summary();
+                                let active_ref =
+                                    room.active_game.as_ref().expect("active_game just set");
+                                let mut outbound = Vec::new();
+                                for (human_id, tx) in room.human_senders() {
+                                    outbound.push((
+                                        tx.clone(),
+                                        ServerMessage::RoomUpdated {
+                                            room: summary.clone(),
+                                        },
+                                    ));
+                                    outbound.push((
+                                        tx.clone(),
+                                        ServerMessage::GameStarted {
+                                            game_id: game_id.clone(),
+                                            your_player_id: human_id,
+                                        },
+                                    ));
+                                    if let Ok((view, valid_actions)) =
+                                        active_ref.view_and_actions_json(human_id)
+                                    {
+                                        outbound.push((
+                                            tx,
+                                            ServerMessage::GameState {
+                                                view,
+                                                valid_actions,
+                                            },
+                                        ));
+                                    }
+                                }
+                                RematchOutcome::Started { outbound }
+                            }
+                            Err(err) => RematchOutcome::Error("start_failed", err.to_string()),
+                        }
+                    }
+                }
+            }
+        };
+
+        match outcome {
+            RematchOutcome::Error(code, msg) => {
+                self.send_error(conn_id, code, msg).await;
+            }
+            RematchOutcome::BackToLobby { outbound } => {
+                for (tx, msg) in outbound {
+                    let _ = tx.send(msg);
+                }
+            }
+            RematchOutcome::Started { outbound } => {
+                for (tx, msg) in outbound {
+                    let _ = tx.send(msg);
+                }
+                self.spawn_bot_driver(Arc::clone(&room_arc));
+            }
+        }
     }
 
     pub async fn handle_game_action(self: &Arc<Self>, conn_id: &str, action: Value) {
@@ -671,23 +1073,24 @@ impl AppState {
             return;
         };
 
-        let (outbound, finished_payload) = {
+        let action_result = {
             let mut room = room_arc.lock().await;
-            let Some(active) = room.active_game.as_mut() else {
-                self.send_error(conn_id, "game_not_started", "La partida aún no comienza")
-                    .await;
-                return;
-            };
-
-            let events = match active.apply_action_json(pid, action) {
-                Ok(evs) => evs,
-                Err(err) => {
-                    self.send_error(conn_id, "invalid_action", err).await;
-                    return;
+            if let Some(active) = room.active_game.as_mut() {
+                match active.apply_action_json(pid, action) {
+                    Ok(evs) => Ok(Self::collect_turn_updates(&mut room, evs)),
+                    Err(err) => Err(("invalid_action", err)),
                 }
-            };
+            } else {
+                Err(("game_not_started", "La partida aún no comienza".to_string()))
+            }
+        };
 
-            Self::collect_turn_updates(&mut room, events)
+        let (outbound, finished_payload) = match action_result {
+            Ok(res) => res,
+            Err((code, msg)) => {
+                self.send_error(conn_id, code, msg).await;
+                return;
+            }
         };
 
         for (tx, msg) in outbound {
@@ -699,7 +1102,7 @@ impl AppState {
             return;
         }
 
-        self.drive_bot_turns(&room_arc).await;
+        self.spawn_bot_driver(Arc::clone(&room_arc));
     }
 
     fn collect_turn_updates(
@@ -772,16 +1175,42 @@ impl AppState {
         (outbound, finish_payload)
     }
 
+    fn spawn_bot_driver(self: &Arc<Self>, room_arc: Arc<Mutex<Room>>) {
+        let state = Arc::clone(self);
+        tokio::spawn(async move {
+            state.drive_bot_turns(&room_arc).await;
+        });
+    }
+
     async fn drive_bot_turns(&self, room_arc: &Arc<Mutex<Room>>) {
+        let (driver_id, expected_gen) = {
+            let mut room = room_arc.lock().await;
+            if room.active_bot_driver_id.is_some() {
+                return;
+            }
+            room.next_bot_driver_id += 1;
+            let id = room.next_bot_driver_id;
+            room.active_bot_driver_id = Some(id);
+            (id, room.game_generation)
+        };
+
         loop {
             let next_bot = {
-                let room = room_arc.lock().await;
-                room.active_game.as_ref().and_then(|g| g.is_bot_turn())
+                let mut room = room_arc.lock().await;
+                if room.game_generation != expected_gen || !room.has_connected_human() {
+                    room.release_bot_driver(driver_id);
+                    return;
+                }
+                match room.active_game.as_ref().and_then(|g| g.is_bot_turn()) {
+                    Some(info) => info,
+                    None => {
+                        room.release_bot_driver(driver_id);
+                        return;
+                    }
+                }
             };
 
-            let Some((bot_id, (min_ms, max_ms))) = next_bot else {
-                break;
-            };
+            let (bot_id, (min_ms, max_ms)) = next_bot;
 
             if self.bot_delay_scale > 0.0 {
                 let raw_ms = StdRng::from_entropy().gen_range(min_ms..=max_ms);
@@ -793,21 +1222,39 @@ impl AppState {
 
             let (outbound, finished_payload, keep_going) = {
                 let mut room = room_arc.lock().await;
+                if room.game_generation != expected_gen || !room.has_connected_human() {
+                    room.release_bot_driver(driver_id);
+                    return;
+                }
                 let events = match room.active_game.as_mut() {
-                    Some(active) if active.current_turn() == Some(bot_id) => {
+                    Some(active)
+                        if active.current_turn() == Some(bot_id)
+                            && active.is_bot_controlled(bot_id) =>
+                    {
                         match active.choose_and_apply_bot_turn(bot_id) {
                             Ok(evs) => evs,
                             Err(err) => {
                                 warn!("bot turn error for {bot_id}: {err}");
-                                break;
+                                room.release_bot_driver(driver_id);
+                                return;
                             }
                         }
                     }
-                    _ => break,
+                    Some(_) => {
+                        // Turn or bot takeover changed while sleeping; re-evaluate on next loop pass.
+                        continue;
+                    }
+                    None => {
+                        room.release_bot_driver(driver_id);
+                        return;
+                    }
                 };
 
                 let (outbound, finished_payload) = Self::collect_turn_updates(&mut room, events);
                 let keep_going = finished_payload.is_none();
+                if !keep_going {
+                    room.release_bot_driver(driver_id);
+                }
                 (outbound, finished_payload, keep_going)
             };
 
@@ -817,11 +1264,11 @@ impl AppState {
 
             if let Some(payload) = finished_payload {
                 self.persist_match(payload).await;
-                break;
+                return;
             }
 
             if !keep_going {
-                break;
+                return;
             }
         }
     }
@@ -842,8 +1289,13 @@ impl AppState {
         }
     }
 
-    pub async fn detach_from_room(&self, conn_id: &str, code: &str, clear_conn: bool) {
-        if clear_conn {
+    pub async fn detach_from_room(
+        self: &Arc<Self>,
+        conn_id: &str,
+        code: &str,
+        explicit_leave: bool,
+    ) {
+        if explicit_leave {
             if let Some(conn) = self.connections.write().await.get_mut(conn_id) {
                 conn.room_code = None;
                 conn.player_id = None;
@@ -858,7 +1310,17 @@ impl AppState {
             return;
         };
 
-        let (should_remove_room, summary_and_recipients) = {
+        enum DetachAction {
+            RemoveNow,
+            ScheduleGraceCleanup,
+            BroadcastAndDriveBots {
+                summary: RoomSummary,
+                recipients: Vec<(PlayerId, mpsc::UnboundedSender<ServerMessage>)>,
+                drive_bots: bool,
+            },
+        }
+
+        let action = {
             let mut room = room_arc.lock().await;
             if room.active_game.is_none() {
                 room.seats
@@ -868,7 +1330,7 @@ impl AppState {
                     .iter()
                     .any(|s| matches!(s.kind, PlayerKind::Human));
                 if !has_humans {
-                    (true, None)
+                    DetachAction::RemoveNow
                 } else {
                     if !room.seats.iter().any(|s| s.id == room.host_id) {
                         if let Some(new_host) = room
@@ -879,34 +1341,104 @@ impl AppState {
                             room.host_id = new_host.id;
                         }
                     }
-                    (false, Some((room.summary(), room.human_senders())))
+                    DetachAction::BroadcastAndDriveBots {
+                        summary: room.summary(),
+                        recipients: room.human_senders(),
+                        drive_bots: false,
+                    }
                 }
             } else {
+                let mut detached_seats = Vec::new();
                 for seat in &mut room.seats {
                     if seat.connection_id.as_deref() == Some(conn_id) {
                         seat.sender = None;
                         seat.connection_id = None;
+                        if explicit_leave {
+                            seat.reconnect_token = None;
+                        }
+                        detached_seats.push(seat.id);
                     }
                 }
-                let any_connected_human = room
-                    .seats
-                    .iter()
-                    .any(|s| matches!(s.kind, PlayerKind::Human) && s.sender.is_some());
-                if !any_connected_human {
-                    (true, None)
+
+                let game_in_progress = room
+                    .active_game
+                    .as_ref()
+                    .is_some_and(|g| matches!(g.status(), GameStatus::InProgress));
+                if game_in_progress {
+                    if let Some(active) = room.active_game.as_mut() {
+                        for pid in detached_seats {
+                            active.set_bot_takeover(pid, BotDifficulty::Normal);
+                        }
+                    }
+                }
+
+                if !room.seats.iter().any(|s| {
+                    s.id == room.host_id
+                        && matches!(s.kind, PlayerKind::Human)
+                        && s.sender.is_some()
+                }) {
+                    if let Some(new_host) = room
+                        .seats
+                        .iter()
+                        .find(|s| matches!(s.kind, PlayerKind::Human) && s.sender.is_some())
+                    {
+                        room.host_id = new_host.id;
+                    }
+                }
+
+                if !room.has_connected_human() {
+                    if explicit_leave {
+                        DetachAction::RemoveNow
+                    } else {
+                        DetachAction::ScheduleGraceCleanup
+                    }
                 } else {
-                    (false, Some((room.summary(), room.human_senders())))
+                    DetachAction::BroadcastAndDriveBots {
+                        summary: room.summary(),
+                        recipients: room.human_senders(),
+                        drive_bots: game_in_progress,
+                    }
                 }
             }
         };
 
-        if should_remove_room {
-            self.rooms.write().await.remove(code);
-        } else if let Some((summary, recipients)) = summary_and_recipients {
-            for (_, tx) in recipients {
-                let _ = tx.send(ServerMessage::RoomUpdated {
-                    room: summary.clone(),
+        match action {
+            DetachAction::RemoveNow => {
+                self.rooms.write().await.remove(code);
+            }
+            DetachAction::ScheduleGraceCleanup => {
+                let state = Arc::clone(self);
+                let code_owned = code.to_string();
+                let room_ref = Arc::clone(&room_arc);
+                let grace_secs = self.disconnect_grace_secs;
+                tokio::spawn(async move {
+                    if grace_secs > 0 {
+                        tokio::time::sleep(Duration::from_secs(grace_secs)).await;
+                    }
+                    let still_empty = !room_ref.lock().await.has_connected_human();
+                    if still_empty {
+                        let mut rooms = state.rooms.write().await;
+                        if let Some(current) = rooms.get(&code_owned) {
+                            if Arc::ptr_eq(current, &room_ref) {
+                                rooms.remove(&code_owned);
+                            }
+                        }
+                    }
                 });
+            }
+            DetachAction::BroadcastAndDriveBots {
+                summary,
+                recipients,
+                drive_bots,
+            } => {
+                for (_, tx) in recipients {
+                    let _ = tx.send(ServerMessage::RoomUpdated {
+                        room: summary.clone(),
+                    });
+                }
+                if drive_bots {
+                    self.spawn_bot_driver(Arc::clone(&room_arc));
+                }
             }
         }
     }
@@ -925,6 +1457,12 @@ impl AppState {
             ClientMessage::JoinRoom { code, player_name } => {
                 self.join_room(conn_id, code, player_name).await;
             }
+            ClientMessage::ReconnectRoom {
+                code,
+                reconnect_token,
+            } => {
+                self.reconnect_room(conn_id, code, reconnect_token).await;
+            }
             ClientMessage::ListPublicRooms => {
                 let rooms = self.list_public_rooms().await;
                 self.send_to_conn(conn_id, ServerMessage::PublicRooms { rooms })
@@ -938,6 +1476,9 @@ impl AppState {
             }
             ClientMessage::StartGame => {
                 self.start_game(conn_id).await;
+            }
+            ClientMessage::Rematch => {
+                self.rematch(conn_id).await;
             }
             ClientMessage::GameAction { action } => {
                 self.handle_game_action(conn_id, action).await;
