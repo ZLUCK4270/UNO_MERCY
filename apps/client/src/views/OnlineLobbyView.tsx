@@ -13,6 +13,7 @@ import {
   Users,
 } from "lucide-react";
 import type { BotDifficulty, RoomSummary } from "../types/game";
+import type { SavedReconnectSession } from "../utils/storage";
 
 interface OnlineLobbyViewProps {
   playerName: string;
@@ -22,8 +23,11 @@ interface OnlineLobbyViewProps {
   room: RoomSummary | null;
   myPlayerId: number | null;
   publicRooms: RoomSummary[];
+  savedSession: SavedReconnectSession | null;
   error: string | null;
   onConnect: () => Promise<void>;
+  onReconnectSaved: () => Promise<void>;
+  onDiscardSavedSession: () => void;
   onCreateRoom: (isPublic: boolean, maxPlayers: number) => void;
   onJoinRoom: (code: string) => void;
   onRefreshRooms: () => void;
@@ -42,8 +46,11 @@ export function OnlineLobbyView({
   room,
   myPlayerId,
   publicRooms,
+  savedSession,
   error,
   onConnect,
+  onReconnectSaved,
+  onDiscardSavedSession,
   onCreateRoom,
   onJoinRoom,
   onRefreshRooms,
@@ -182,12 +189,20 @@ export function OnlineLobbyView({
                   <p className="truncate text-sm font-bold text-white">
                     {p.name} {p.id === myPlayerId ? "(Tú)" : ""}
                   </p>
-                  <p className="text-[11px] text-slate-400">
+                  <p
+                    className={`text-[11px] font-medium ${
+                      p.kind.type === "bot"
+                        ? "text-slate-400"
+                        : p.connected
+                          ? "text-emerald-400"
+                          : "text-amber-400"
+                    }`}
+                  >
                     {p.kind.type === "bot"
                       ? `Bot (${p.kind.difficulty})`
-                      : p.is_host
-                        ? "Anfitrión"
-                        : "Conectado"}
+                      : `${p.is_host ? "Anfitrión · " : ""}${
+                          p.connected ? "Conectado" : "Desconectado"
+                        }`}
                   </p>
                 </div>
                 {p.kind.type === "bot" && (
@@ -245,8 +260,39 @@ export function OnlineLobbyView({
           )}
         </div>
       ) : (
-        /* Create / Join / Browse Public Rooms */
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="flex flex-col gap-5">
+          {savedSession && (
+            <div className="flex flex-col justify-between gap-3 rounded-3xl border border-amber-400/50 bg-amber-950/35 px-5 py-4 sm:flex-row sm:items-center">
+              <div>
+                <p className="text-xs font-black uppercase tracking-wider text-amber-300">
+                  Partida anterior detectada
+                </p>
+                <p className="mt-0.5 text-xs text-amber-100/90">
+                  Sala <span className="font-mono font-bold">{savedSession.roomCode}</span> en{" "}
+                  <span className="font-mono">{savedSession.serverUrl}</span>
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void onReconnectSaved()}
+                  className="rounded-xl bg-amber-500 px-4 py-2 text-xs font-black text-slate-950 hover:bg-amber-400"
+                >
+                  Reconectar
+                </button>
+                <button
+                  type="button"
+                  onClick={onDiscardSavedSession}
+                  className="rounded-xl border border-amber-400/40 px-3 py-2 text-xs font-bold text-amber-200 hover:bg-amber-900/40"
+                >
+                  Descartar
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Create / Join / Browse Public Rooms */}
+          <div className="grid gap-5 lg:grid-cols-2">
           {/* Create Room */}
           <div className="rounded-3xl border border-slate-800 bg-slate-900/90 p-6">
             <h3 className="flex items-center gap-2 text-lg font-black text-white">
@@ -347,8 +393,8 @@ export function OnlineLobbyView({
                 <button
                   type="button"
                   onClick={onRefreshRooms}
-                  disabled={!connected}
-                  className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white disabled:opacity-40"
+                  title="Actualizar salas públicas"
+                  className="rounded-xl p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
                 >
                   <RefreshCw className="h-4 w-4" />
                 </button>
@@ -385,6 +431,7 @@ export function OnlineLobbyView({
                 )}
               </div>
             </div>
+          </div>
           </div>
         </div>
       )}

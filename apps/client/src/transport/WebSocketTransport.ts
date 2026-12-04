@@ -134,6 +134,18 @@ export class WebSocketTransport implements GameTransport {
     this.sendMessage({ type: "game_action", action });
   }
 
+  reconnectRoom(code: string, reconnectToken: string): void {
+    this.sendMessage({
+      type: "reconnect_room",
+      code,
+      reconnect_token: reconnectToken,
+    });
+  }
+
+  rematch(): void {
+    this.sendMessage({ type: "rematch" });
+  }
+
   private closeSocketOnly(): void {
     if (this.socket) {
       this.socket.onopen = null;

@@ -131,18 +131,30 @@ export type ClientMessage =
       max_players: number;
     }
   | { type: "join_room"; code: string; player_name: string }
+  | { type: "reconnect_room"; code: string; reconnect_token: string }
   | { type: "list_public_rooms" }
   | { type: "fill_with_bots"; difficulty: BotDifficulty }
   | { type: "remove_bots" }
   | { type: "start_game" }
+  | { type: "rematch" }
   | { type: "game_action"; action: UnoAction }
   | { type: "leave_room" }
   | { type: "ping" };
 
 export type ServerMessage =
   | { type: "connected"; connection_id: string }
-  | { type: "room_created"; room: RoomSummary; your_player_id: number }
-  | { type: "room_joined"; room: RoomSummary; your_player_id: number }
+  | {
+      type: "room_created";
+      room: RoomSummary;
+      your_player_id: number;
+      reconnect_token?: string;
+    }
+  | {
+      type: "room_joined";
+      room: RoomSummary;
+      your_player_id: number;
+      reconnect_token?: string;
+    }
   | { type: "room_updated"; room: RoomSummary }
   | { type: "public_rooms"; rooms: RoomSummary[] }
   | { type: "game_started"; game_id: string; your_player_id: number }
@@ -261,7 +273,10 @@ export function cardDisplayName(card: Card): string {
   return card.color ? `${COLOR_LABELS_ES[card.color]} ${kindLabel}` : kindLabel;
 }
 
-export function formatEventEs(ev: UnoEvent, players: PublicPlayerInfo[]): string {
+export function formatEventEs(
+  ev: UnoEvent,
+  players: ReadonlyArray<PublicPlayerInfo | RoomPlayerInfo>
+): string {
   const nameOf = (id: number) =>
     players.find((p) => p.id === id)?.name ?? `J${id + 1}`;
 

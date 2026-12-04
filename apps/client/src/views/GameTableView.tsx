@@ -1,11 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Flame,
   LogOut,
+  RefreshCw,
   RotateCcw,
   RotateCw,
   Trophy,
+  WifiOff,
 } from "lucide-react";
 import { ColorPickerModal } from "../components/ColorPickerModal";
 import { EventFeed } from "../components/EventFeed";
@@ -23,12 +25,16 @@ import {
 
 interface GameTableViewProps {
   mode: "offline" | "online";
+  isHost: boolean;
+  wsConnected: boolean;
   view: UnoPlayerView;
   validActions: UnoAction[];
   feed: { id: number; text: string }[];
   winnerBanner: { winnerName: string; reason: string } | null;
   error: string | null;
   onAction: (action: UnoAction) => Promise<void>;
+  onRematch?: () => void;
+  onReconnect?: () => Promise<void>;
   onExit: () => void;
 }
 
@@ -41,15 +47,23 @@ const ACTIVE_COLOR_BADGE: Record<Color, string> = {
 
 export function GameTableView({
   mode,
+  isHost,
+  wsConnected,
   view,
   validActions,
   feed,
   winnerBanner,
   error,
   onAction,
+  onRematch,
+  onReconnect,
   onExit,
 }: GameTableViewProps) {
   const [pendingWildIndex, setPendingWildIndex] = useState<number | null>(null);
+
+  useEffect(() => {
+    setPendingWildIndex(null);
+  }, [winnerBanner, view.phase.phase, view.current_turn]);
 
   const isMyTurn = view.current_turn === view.viewer;
   const opponents = view.players.filter((p) => p.id !== view.viewer);
@@ -117,6 +131,25 @@ export function GameTableView({
             Salir
           </button>
         </div>
+
+        {mode === "online" && !wsConnected && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-400/50 bg-amber-950/40 px-4 py-2.5 text-xs text-amber-200">
+            <span className="inline-flex items-center gap-2 font-semibold">
+              <WifiOff className="h-4 w-4 text-amber-400" />
+              Conexión perdida con el servidor. Un bot temporal cubrirá tu turno hasta que vuelvas.
+            </span>
+            {onReconnect && (
+              <button
+                type="button"
+                onClick={() => void onReconnect()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-black text-slate-950 hover:bg-amber-400"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Reconectar
+              </button>
+            )}
+          </div>
+        )}
 
         {/* Opponents row (horizontal scroll on Android, wrap/grid on PC) */}
         <div className="hand-scroll flex gap-2.5 overflow-x-auto pb-1 sm:grid sm:grid-cols-3 lg:grid-cols-5">
@@ -315,13 +348,31 @@ export function GameTableView({
               ¡{winnerBanner.winnerName} ganó!
             </h2>
             <p className="mt-1 text-sm text-slate-300">{winnerBanner.reason}</p>
-            <button
-              type="button"
-              onClick={onExit}
-              className="mt-6 w-full rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 py-3.5 text-sm font-black text-white shadow-lg"
-            >
-              Volver al Menú
-            </button>
+            <div className="mt-6 flex flex-col gap-2.5">
+              {onRematch && isHost && (
+                <button
+                  type="button"
+                  onClick={onRematch}
+                  disabled={mode === "online" && !wsConnected}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 py-3.5 text-sm font-black text-white shadow-lg transition hover:brightness-110 disabled:opacity-50"
+                >
+                  <RefreshCw className="h-4 w-4" />
+                  Revancha
+                </button>
+              )}
+              {mode === "online" && !isHost && (
+                <p className="rounded-xl border border-slate-800 bg-slate-950/60 px-3 py-2 text-xs text-slate-400">
+                  Esperando a que el anfitrión inicie la revancha...
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={onExit}
+                className="w-full rounded-2xl bg-gradient-to-r from-rose-500 to-amber-500 py-3.5 text-sm font-black text-white shadow-lg"
+              >
+                Volver al Menú
+              </button>
+            </div>
           </motion.div>
         </div>
       )}

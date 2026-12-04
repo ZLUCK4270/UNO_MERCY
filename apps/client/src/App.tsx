@@ -13,6 +13,16 @@ import {
   type UnoAction,
   type UnoPlayerView,
 } from "./types/game";
+import {
+  clearReconnectSession,
+  loadPlayerName,
+  loadReconnectSession,
+  loadServerUrl,
+  savePlayerName,
+  saveReconnectSession,
+  saveServerUrl,
+  type SavedReconnectSession,
+} from "./utils/storage";
 import { GameHubView } from "./views/GameHubView";
 import { GameTableView } from "./views/GameTableView";
 import { OfflineSetupView } from "./views/OfflineSetupView";
@@ -23,8 +33,8 @@ type Screen = "hub" | "offline-setup" | "online-lobby" | "table";
 export default function App() {
   const [screen, setScreen] = useState<Screen>("hub");
   const [mode, setMode] = useState<"offline" | "online">("offline");
-  const [playerName, setPlayerName] = useState("Jugador");
-  const [serverUrl, setServerUrl] = useState("http://localhost:3000");
+  const [playerName, setPlayerName] = useState(() => loadPlayerName());
+  const [serverUrl, setServerUrl] = useState(() => loadServerUrl());
   const [rulesOpen, setRulesOpen] = useState(false);
 
   // Shared game table state
@@ -36,21 +46,53 @@ export default function App() {
     reason: string;
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [lastOfflineConfig, setLastOfflineConfig] = useState<{
+    botCount: number;
+    difficulty: BotDifficulty;
+  } | null>(null);
 
   // Online lobby state
   const [wsConnected, setWsConnected] = useState(false);
   const [room, setRoom] = useState<RoomSummary | null>(null);
   const [myPlayerId, setMyPlayerId] = useState<number | null>(null);
   const [publicRooms, setPublicRooms] = useState<RoomSummary[]>([]);
+  const [savedSession, setSavedSession] = useState<SavedReconnectSession | null>(
+    () => loadReconnectSession()
+  );
 
   const offlineRef = useRef<TauriOfflineTransport | null>(null);
   const wsRef = useRef<WebSocketTransport | null>(null);
   const viewRef = useRef<UnoPlayerView | null>(null);
+  const roomRef = useRef<RoomSummary | null>(null);
+  const screenRef = useRef<Screen>(screen);
+  const modeRef = useRef<"offline" | "online">(mode);
+  const serverUrlRef = useRef<string>(serverUrl);
   const eventCounter = useRef(1);
 
   useEffect(() => {
     viewRef.current = view;
   }, [view]);
+
+  useEffect(() => {
+    roomRef.current = room;
+  }, [room]);
+
+  useEffect(() => {
+    screenRef.current = screen;
+  }, [screen]);
+
+  useEffect(() => {
+    modeRef.current = mode;
+  }, [mode]);
+
+  useEffect(() => {
+    savePlayerName(playerName);
+  }, [playerName]);
+
+  useEffect(() => {
+    serverUrlRef.current = serverUrl;
+    saveServerUrl(serverUrl);
+  }, [serverUrl]);
 
   useEffect(() => {
     return () => {
@@ -65,17 +107,53 @@ export default function App() {
         setError(null);
         break;
       case "room_created":
+        roomRef.current = msg.room;
         setRoom(msg.room);
         setMyPlayerId(msg.your_player_id);
         setError(null);
+        if (msg.reconnect_token) {
+          const nextSession: SavedReconnectSession = {
+            roomCode: msg.room.code,
+            playerId: msg.your_player_id,
+            reconnectToken: msg.reconnect_token,
+            serverUrl: serverUrlRef.current,
+          };
+          saveReconnectSession(nextSession);
+          setSavedSession(nextSession);
+        }
         break;
       case "room_joined":
+        roomRef.current = msg.room;
         setRoom(msg.room);
         setMyPlayerId(msg.your_player_id);
         setError(null);
+        if (msg.reconnect_token) {
+          const nextSession: SavedReconnectSession = {
+            roomCode: msg.room.code,
+            playerId: msg.your_player_id,
+            reconnectToken: msg.reconnect_token,
+            serverUrl: serverUrlRef.current,
+          };
+          saveReconnectSession(nextSession);
+          setSavedSession(nextSession);
+        }
         break;
       case "room_updated":
+        roomRef.current = msg.room;
         setRoom(msg.room);
+        if (
+          modeRef.current === "online" &&
+          screenRef.current === "table" &&
+          !msg.room.started
+        ) {
+          viewRef.current = null;
+          setView(null);
+          setValidActions([]);
+          setFeed([]);
+          setWinnerBanner(null);
+          screenRef.current = "online-lobby";
+          setScreen("online-lobby");
+        }
         break;
       case "public_rooms":
         setPublicRooms(msg.rooms);
@@ -84,15 +162,19 @@ export default function App() {
         setError(null);
         setWinnerBanner(null);
         setFeed([]);
+        screenRef.current = "table";
         setScreen("table");
         break;
       case "game_state":
+        viewRef.current = msg.view;
         setView(msg.view);
         setValidActions(msg.valid_actions);
+        screenRef.current = "table";
         setScreen("table");
         break;
       case "game_events": {
-        const currentPlayers = viewRef.current?.players ?? [];
+        const currentPlayers =
+          viewRef.current?.players ?? roomRef.current?.players ?? [];
         const entries = msg.events.map((ev) => ({
           id: eventCounter.current++,
           text: formatEventEs(ev, currentPlayers),
@@ -108,6 +190,13 @@ export default function App() {
         break;
       case "error":
         setError(msg.message);
+        if (
+          msg.code === "room_not_found" ||
+          msg.code === "invalid_reconnect_token"
+        ) {
+          clearReconnectSession();
+          setSavedSession(null);
+        }
         break;
       case "pong":
         break;
@@ -115,11 +204,17 @@ export default function App() {
   };
 
   const resetMatchState = () => {
+    viewRef.current = null;
     setView(null);
     setValidActions([]);
     setFeed([]);
     setWinnerBanner(null);
     setError(null);
+  };
+
+  const clearSavedReconnect = () => {
+    clearReconnectSession();
+    setSavedSession(null);
   };
 
   const startOfflineMatch = async (
@@ -129,6 +224,7 @@ export default function App() {
     offlineRef.current?.disconnect();
     resetMatchState();
     setMode("offline");
+    setLastOfflineConfig({ botCount, difficulty });
 
     const transport = new TauriOfflineTransport();
     offlineRef.current = transport;
@@ -145,7 +241,8 @@ export default function App() {
     }
   };
 
-  const connectOnline = async () => {
+  const connectOnline = async (targetUrl?: string) => {
+    const resolvedUrl = targetUrl ?? serverUrlRef.current;
     setError(null);
     wsRef.current?.disconnect();
 
@@ -155,8 +252,33 @@ export default function App() {
     ws.subscribeConnection(setWsConnected);
 
     try {
-      await ws.connect(serverUrl);
+      await ws.connect(resolvedUrl);
       ws.sendMessage({ type: "list_public_rooms" });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const reconnectToSavedRoom = async () => {
+    const target = savedSession ?? loadReconnectSession();
+    if (!target) return;
+    const previousUrl = serverUrlRef.current;
+    setError(null);
+    setMode("online");
+    setServerUrl(target.serverUrl);
+    serverUrlRef.current = target.serverUrl;
+
+    try {
+      let ws = wsRef.current;
+      if (!ws || !wsConnected || target.serverUrl !== previousUrl) {
+        wsRef.current?.disconnect();
+        ws = new WebSocketTransport();
+        wsRef.current = ws;
+        ws.subscribe(handleServerMessage);
+        ws.subscribeConnection(setWsConnected);
+        await ws.connect(target.serverUrl);
+      }
+      ws.reconnectRoom(target.roomCode, target.reconnectToken);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     }
@@ -180,6 +302,20 @@ export default function App() {
     }
   };
 
+  const handleRematch = () => {
+    setError(null);
+    if (mode === "offline") {
+      if (lastOfflineConfig) {
+        void startOfflineMatch(
+          lastOfflineConfig.botCount,
+          lastOfflineConfig.difficulty
+        );
+      }
+    } else {
+      wsRef.current?.rematch();
+    }
+  };
+
   const exitTable = () => {
     if (mode === "offline") {
       offlineRef.current?.disconnect();
@@ -187,13 +323,21 @@ export default function App() {
       setScreen("hub");
     } else {
       wsRef.current?.sendMessage({ type: "leave_room" });
+      roomRef.current = null;
       setRoom(null);
       setMyPlayerId(null);
+      clearSavedReconnect();
       resetMatchState();
       setScreen("online-lobby");
       wsRef.current?.sendMessage({ type: "list_public_rooms" });
     }
   };
+
+  const isHost =
+    mode === "offline" ||
+    (room !== null &&
+      myPlayerId !== null &&
+      room.players.some((p) => p.id === myPlayerId && p.is_host));
 
   return (
     <div className="min-h-screen w-full">
@@ -232,8 +376,11 @@ export default function App() {
           room={room}
           myPlayerId={myPlayerId}
           publicRooms={publicRooms}
+          savedSession={savedSession}
           error={error}
-          onConnect={connectOnline}
+          onConnect={() => connectOnline()}
+          onReconnectSaved={reconnectToSavedRoom}
+          onDiscardSavedSession={clearSavedReconnect}
           onCreateRoom={(isPublic, maxPlayers) =>
             wsRef.current?.sendMessage({
               type: "create_room",
@@ -251,12 +398,15 @@ export default function App() {
             })
           }
           onRefreshRooms={() => {
+            setError(null);
             if (wsConnected) {
               wsRef.current?.sendMessage({ type: "list_public_rooms" });
             } else {
               void fetchPublicRooms(serverUrl)
                 .then(setPublicRooms)
-                .catch(() => {});
+                .catch((err) =>
+                  setError(err instanceof Error ? err.message : String(err))
+                );
             }
           }}
           onFillBots={(difficulty) =>
@@ -268,11 +418,14 @@ export default function App() {
           onStartGame={() => wsRef.current?.sendMessage({ type: "start_game" })}
           onLeaveRoom={() => {
             wsRef.current?.sendMessage({ type: "leave_room" });
+            roomRef.current = null;
             setRoom(null);
             setMyPlayerId(null);
+            clearSavedReconnect();
           }}
           onBack={() => {
             wsRef.current?.disconnect();
+            roomRef.current = null;
             setRoom(null);
             setScreen("hub");
           }}
@@ -282,12 +435,22 @@ export default function App() {
       {screen === "table" && view && (
         <GameTableView
           mode={mode}
+          isHost={isHost}
+          wsConnected={wsConnected}
           view={view}
           validActions={validActions}
           feed={feed}
           winnerBanner={winnerBanner}
           error={error}
           onAction={handleAction}
+          onRematch={
+            mode === "offline"
+              ? lastOfflineConfig
+                ? handleRematch
+                : undefined
+              : handleRematch
+          }
+          onReconnect={savedSession ? reconnectToSavedRoom : undefined}
           onExit={exitTable}
         />
       )}

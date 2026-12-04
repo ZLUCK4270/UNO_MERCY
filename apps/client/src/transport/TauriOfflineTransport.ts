@@ -79,14 +79,14 @@ export class TauriOfflineTransport implements GameTransport {
         your_player_id: update.view.viewer,
       });
     }
-    if (update.events.length > 0) {
-      this.emit({ type: "game_events", events: update.events });
-    }
     this.emit({
       type: "game_state",
       view: update.view,
       valid_actions: update.valid_actions,
     });
+    if (update.events.length > 0) {
+      this.emit({ type: "game_events", events: update.events });
+    }
 
     if (update.winner_name !== null && update.view.phase.phase === "game_over") {
       this.emit({
