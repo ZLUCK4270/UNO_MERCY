@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { FeedItem } from "./components/EventFeed";
 import { RulesModal } from "./components/RulesModal";
 import { TauriOfflineTransport } from "./transport/TauriOfflineTransport";
 import {
@@ -8,9 +9,11 @@ import {
 import {
   formatEventEs,
   type BotDifficulty,
+  type Card,
   type RoomSummary,
   type ServerMessage,
   type UnoAction,
+  type UnoEvent,
   type UnoPlayerView,
 } from "./types/game";
 import {
@@ -40,7 +43,17 @@ export default function App() {
   // Shared game table state
   const [view, setView] = useState<UnoPlayerView | null>(null);
   const [validActions, setValidActions] = useState<UnoAction[]>([]);
-  const [feed, setFeed] = useState<{ id: number; text: string }[]>([]);
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  const [discardHistory, setDiscardHistory] = useState<{ card: Card; seq: number }[]>([]);
+  const [mercyAlert, setMercyAlert] = useState<{
+    id: number;
+    playerName: string;
+    handSize: number;
+  } | null>(null);
+  const [lastEventBatch, setLastEventBatch] = useState<{
+    id: number;
+    events: UnoEvent[];
+  } | null>(null);
   const [winnerBanner, setWinnerBanner] = useState<{
     winnerName: string;
     reason: string;
@@ -64,6 +77,8 @@ export default function App() {
   const wsRef = useRef<WebSocketTransport | null>(null);
   const viewRef = useRef<UnoPlayerView | null>(null);
   const roomRef = useRef<RoomSummary | null>(null);
+  const discardHistoryRef = useRef<{ card: Card; seq: number }[]>([]);
+  const discardSeq = useRef(0);
   const screenRef = useRef<Screen>(screen);
   const modeRef = useRef<"offline" | "online">(mode);
   const serverUrlRef = useRef<string>(serverUrl);
@@ -72,6 +87,10 @@ export default function App() {
   useEffect(() => {
     viewRef.current = view;
   }, [view]);
+
+  useEffect(() => {
+    discardHistoryRef.current = discardHistory;
+  }, [discardHistory]);
 
   useEffect(() => {
     roomRef.current = room;
@@ -147,9 +166,12 @@ export default function App() {
           !msg.room.started
         ) {
           viewRef.current = null;
+          discardHistoryRef.current = [];
           setView(null);
           setValidActions([]);
           setFeed([]);
+          setDiscardHistory([]);
+          setMercyAlert(null);
           setWinnerBanner(null);
           screenRef.current = "online-lobby";
           setScreen("online-lobby");
@@ -162,6 +184,11 @@ export default function App() {
         setError(null);
         setWinnerBanner(null);
         setFeed([]);
+        discardHistoryRef.current = [];
+        discardSeq.current = 0;
+        setDiscardHistory([]);
+        setMercyAlert(null);
+        setLastEventBatch(null);
         screenRef.current = "table";
         setScreen("table");
         break;
@@ -169,17 +196,54 @@ export default function App() {
         viewRef.current = msg.view;
         setView(msg.view);
         setValidActions(msg.valid_actions);
+        if (discardHistoryRef.current.length === 0) {
+          const seeded = [{ card: msg.view.top_card, seq: ++discardSeq.current }];
+          discardHistoryRef.current = seeded;
+          setDiscardHistory(seeded);
+        }
         screenRef.current = "table";
         setScreen("table");
         break;
       case "game_events": {
         const currentPlayers =
           viewRef.current?.players ?? roomRef.current?.players ?? [];
-        const entries = msg.events.map((ev) => ({
+        const batchId = eventCounter.current++;
+        const entries: FeedItem[] = msg.events.map((ev) => ({
           id: eventCounter.current++,
           text: formatEventEs(ev, currentPlayers),
+          event: ev,
         }));
         setFeed((prev) => [...entries.reverse(), ...prev].slice(0, 20));
+        setLastEventBatch({ id: batchId, events: msg.events });
+
+        let nextHistory = [...discardHistoryRef.current];
+        let historyChanged = false;
+        for (const ev of msg.events) {
+          if (ev.event === "game_started") {
+            nextHistory = [{ card: ev.initial_card, seq: ++discardSeq.current }];
+            historyChanged = true;
+          } else if (ev.event === "card_played") {
+            nextHistory.push({ card: ev.card, seq: ++discardSeq.current });
+            nextHistory = nextHistory.slice(-5);
+            historyChanged = true;
+          } else if (ev.event === "deck_reshuffled" && nextHistory.length > 1) {
+            nextHistory = nextHistory.slice(-1);
+            historyChanged = true;
+          } else if (ev.event === "player_eliminated") {
+            const elimName =
+              currentPlayers.find((p) => p.id === ev.player)?.name ??
+              `J${ev.player + 1}`;
+            setMercyAlert({
+              id: eventCounter.current++,
+              playerName: elimName,
+              handSize: ev.hand_size,
+            });
+          }
+        }
+        if (historyChanged) {
+          discardHistoryRef.current = nextHistory;
+          setDiscardHistory(nextHistory);
+        }
         break;
       }
       case "game_finished":
@@ -205,9 +269,14 @@ export default function App() {
 
   const resetMatchState = () => {
     viewRef.current = null;
+    discardHistoryRef.current = [];
+    discardSeq.current = 0;
     setView(null);
     setValidActions([]);
     setFeed([]);
+    setDiscardHistory([]);
+    setMercyAlert(null);
+    setLastEventBatch(null);
     setWinnerBanner(null);
     setError(null);
   };
@@ -440,6 +509,10 @@ export default function App() {
           view={view}
           validActions={validActions}
           feed={feed}
+          discardHistory={discardHistory}
+          lastEventBatch={lastEventBatch}
+          mercyAlert={mercyAlert}
+          onDismissMercyAlert={() => setMercyAlert(null)}
           winnerBanner={winnerBanner}
           error={error}
           onAction={handleAction}
@@ -451,6 +524,7 @@ export default function App() {
               : handleRematch
           }
           onReconnect={savedSession ? reconnectToSavedRoom : undefined}
+          onOpenRules={() => setRulesOpen(true)}
           onExit={exitTable}
         />
       )}

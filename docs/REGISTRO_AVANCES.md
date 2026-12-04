@@ -13,7 +13,10 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 | :--- | :--- | :--- | :--- |
 | **Fase 1** | Cargo Workspace + `engine-core` (`BoardGame`) + `game-uno-nomercy` (168 cartas, bots, CLI, 12 tests) | Validada (`12/12` tests) | **APROBADO** (`cargo fmt`, `clippy -D warnings`, `cargo test`) |
 | **Fase 2** | Servidor multijugador `crates/server` (Axum + WebSockets + salas por código + SQLite, 5 tests) | Validada (`5/5` tests) | **APROBADO** (`cargo fmt`, `clippy -D warnings`, `cargo test`) |
-| **Fase 3** | App multiplataforma `apps/client` (Tauri v2 + React + TypeScript + Tailwind + Framer Motion) | Diseñada en `docs/DISENO_ARQUITECTURA_Y_UI.md` | Lista para implementar |
+| **Fase 3** | App multiplataforma `apps/client` (Tauri v2 + React + TypeScript + Tailwind + Framer Motion) | Fases 2–3 visuales, responsive, reglas Mattel HWV18 y Bot Despiadado listos | **APROBADO** (`check.ps1`, `src-tauri`, `vite build` + `12/12` TS tests) |
+| **Fase 4** | Animaciones y Game Feel ("Juice": vuelos, screen shake, destellos, hooks `playSfx`) | Completada y verificada | **APROBADO** (`typecheck`, `16/16` TS tests, `vite build`) |
+
+> **Documentación modular por apartado:** ver carpeta [`docs/avances/`](./avances/README.md) (`01-cartas-y-sistema-visual.md`, `02-mesa-hud-y-responsive.md`, `03-reglas-oficiales-no-mercy.md`, `04-jugadores-y-bots-ia.md`, `05-animaciones-y-game-feel.md`).
 
 ---
 
@@ -133,6 +136,47 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 - **Resultado actual:** `APROBADO PARA COMMIT`
 - **Comando ejecutado:** `.\scripts\check.ps1`
 - **Evidencia real:** `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game-uno-nomercy`: `12 passed; 0 failed`; `server`: `5 passed; 0 failed` — total **17 passed; 0 failed**).
+
+---
+
+### Avance #04 — Rediseño Visual Fases 2–3, Reglas Oficiales Mattel HWV18 y Bot Despiadado (`Ruthless`)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `luciano`
+- **Objetivo:** Renovar por completo la identidad visual de cartas y mesa bajo estética *Tactile Arcade Tabletop*, corregir el layout responsive de todos los apartados, completar las reglas oficiales faltantes de UNO Show 'Em No Mercy (`Robar hasta poder jugar` y `¡UNO!` / `Atrapar +2`) e incorporar un 4.º nivel de bot posicional ultra agresivo (`Ruthless` / Despiadado).
+
+#### Documentación modular detallada por apartado
+- [`docs/avances/README.md`](./avances/README.md) — Índice de módulos y estado general.
+- [`docs/avances/01-cartas-y-sistema-visual.md`](./avances/01-cartas-y-sistema-visual.md) — Paleta física, `<UnoCard />`, SVGs propios y Rueda de Color radial.
+- [`docs/avances/02-mesa-hud-y-responsive.md`](./avances/02-mesa-hud-y-responsive.md) — Arena 3 columnas, `Últimas jugadas` ampliado, aro centrado, scrollbars oscuros y abanico responsive sin recortes.
+- [`docs/avances/03-reglas-oficiales-no-mercy.md`](./avances/03-reglas-oficiales-no-mercy.md) — Auditoría HWV18 e implementación de *Draw Until You Can Play* y `CallUno` / `CatchUno`.
+- [`docs/avances/04-jugadores-y-bots-ia.md`](./avances/04-jugadores-y-bots-ia.md) — Bot `Ruthless` (Despiadado) con cacería Mercy KO, lectura posicional de `0`/`7`/`Reverse` y UI.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **9 passed; 0 failed**).
+- `cargo test --manifest-path apps/client/src-tauri/Cargo.toml`: **1 passed; 0 failed**.
+- `apps/client`: `npm run typecheck` OK · `npm test` (**3 archivos / 12 passed; 0 failed**) · `npm run build` OK (`exit 0`).
+
+---
+
+### Avance #05 — Fase 4: Animaciones y Game Feel ("Juice")
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `luciano`
+- **Objetivo:** Completar las micro-interacciones a 60fps basadas en físicas *spring* (`transform`/`opacity`), vuelos de cartas mazo → mano con *stagger*, lanzamiento en arco al descarte, *screen shake* + destellos en impactos pesados (`+6`, `+10`, `MERCY KO`, atrapada `+2`), respeto estricto de `prefers-reduced-motion` y hooks `playSfx` con control de audio en mesa.
+
+#### Documentación modular del apartado
+- [`docs/avances/05-animaciones-y-game-feel.md`](./avances/05-animaciones-y-game-feel.md)
+
+#### Archivos creados y modificados
+- `apps/client/src/utils/sfx.ts`: Hooks `playSfx`, `registerSfxHandler`, mute persistente y cues Web Audio procedurales.
+- `apps/client/src/utils/gameFeel.ts`: `classifyGameEvents` y `computeDrawStaggerDelay`.
+- `apps/client/src/components/TableJuiceOverlay.tsx`: Destello radial perimetral, emblema de impacto y vuelos escalonados desde el mazo a la mano.
+- `apps/client/src/App.tsx` y `apps/client/src/views/GameTableView.tsx`: Integración de `lastEventBatch`, *screen shake* controlado, lanzamiento curvo al descarte con pulso del color activo, *stagger* de nuevas cartas y botón `Audio` / `Sin audio`.
+- `apps/client/src/__tests__/gameFeel.test.ts`: Suite unitaria de clasificación de impactos, *stagger* y hooks `playSfx`.
+
+#### Evidencia de Tests Ejecutados
+- `apps/client`: `npm run typecheck` OK (`0 errores`) · `npm test` (**4 archivos / 16 passed; 0 failed**) · `npm run build` OK (`vite build`, `exit 0`, 2014 módulos transformados en 4.88s).
 
 ---
 

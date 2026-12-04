@@ -37,7 +37,7 @@ export type TurnPhase =
   | { phase: "awaiting_roulette_color"; victim: number }
   | { phase: "game_over"; winner: number; reason: WinReason };
 
-export type BotDifficulty = "easy" | "normal" | "hard";
+export type BotDifficulty = "easy" | "normal" | "hard" | "ruthless";
 
 export type PlayerKind =
   | { type: "human" }
@@ -49,6 +49,8 @@ export interface PublicPlayerInfo {
   kind: PlayerKind;
   card_count: number;
   eliminated: boolean;
+  called_uno?: boolean;
+  uno_vulnerable?: boolean;
 }
 
 export interface UnoPlayerView {
@@ -71,6 +73,8 @@ export type UnoAction =
   | { type: "play_card"; card_index: number; chosen_color: Color | null }
   | { type: "draw_card" }
   | { type: "accept_penalty" }
+  | { type: "call_uno" }
+  | { type: "catch_uno"; target: number }
   | { type: "choose_swap_target"; target: number }
   | { type: "choose_roulette_color"; color: Color };
 
@@ -95,6 +99,8 @@ export type UnoEvent =
     }
   | { event: "player_eliminated"; player: number; hand_size: number }
   | { event: "deck_reshuffled"; cards_returned: number }
+  | { event: "uno_called"; player: number }
+  | { event: "uno_caught"; catcher: number; target: number; drawn: number }
   | { event: "game_won"; winner: number; reason: WinReason };
 
 export interface GameMeta {
@@ -286,30 +292,34 @@ export function formatEventEs(
     case "card_played":
       return `${nameOf(ev.player)} jugó ${cardDisplayName(ev.card)} (${COLOR_LABELS_ES[ev.new_active_color]})`;
     case "cards_discarded_all":
-      return `💥 ${nameOf(ev.player)} descartó ${ev.extra_discarded} carta(s) extra de color ${COLOR_LABELS_ES[ev.color]}`;
+      return `${nameOf(ev.player)} descartó ${ev.extra_discarded} carta(s) extra de color ${COLOR_LABELS_ES[ev.color]}`;
     case "cards_drawn":
       return `${nameOf(ev.player)} robó ${ev.count} carta(s)`;
     case "penalty_accepted":
-      return `💀 ${nameOf(ev.player)} aceptó la penalización (+${ev.drawn} cartas)`;
+      return `${nameOf(ev.player)} aceptó la penalización (+${ev.drawn} cartas)`;
     case "player_skipped":
-      return `⏭ ${nameOf(ev.player)} pierde su turno`;
+      return `${nameOf(ev.player)} pierde su turno`;
     case "everyone_skipped":
-      return `⚡ ¡Salta a Todos! ${nameOf(ev.player)} vuelve a jugar`;
+      return `Salta a Todos: ${nameOf(ev.player)} vuelve a jugar`;
     case "direction_reversed":
-      return `🔄 Sentido cambiado a ${ev.direction === "clockwise" ? "Horario" : "Antihorario"}`;
+      return `Sentido cambiado a ${ev.direction === "clockwise" ? "Horario" : "Antihorario"}`;
     case "hands_rotated":
-      return "🌀 ¡Regla del 0! Todas las manos rotaron";
+      return "Regla del 0: todas las manos rotaron";
     case "hands_swapped":
-      return `🤝 ¡Regla del 7! ${nameOf(ev.player_a)} intercambió mano con ${nameOf(ev.player_b)}`;
+      return `Regla del 7: ${nameOf(ev.player_a)} intercambió mano con ${nameOf(ev.player_b)}`;
     case "roulette_triggered":
-      return `🎰 ${nameOf(ev.by)} lanzó Ruleta de Color contra ${nameOf(ev.victim)}`;
+      return `${nameOf(ev.by)} lanzó Ruleta de Color contra ${nameOf(ev.victim)}`;
     case "roulette_resolved":
-      return `🎯 ${nameOf(ev.victim)} eligió ${COLOR_LABELS_ES[ev.chosen_color]} y robó ${ev.drawn_count} carta(s)`;
+      return `${nameOf(ev.victim)} eligió ${COLOR_LABELS_ES[ev.chosen_color]} y robó ${ev.drawn_count} carta(s)`;
     case "player_eliminated":
-      return `☠ ¡MERCY RULE! ${nameOf(ev.player)} llegó a ${ev.hand_size} cartas y quedó eliminado`;
+      return `MERCY RULE: ${nameOf(ev.player)} llegó a ${ev.hand_size} cartas y quedó eliminado`;
     case "deck_reshuffled":
-      return `♻ Se rebarajaron ${ev.cards_returned} cartas del descarte`;
+      return `Se rebarajaron ${ev.cards_returned} cartas del descarte`;
+    case "uno_called":
+      return `${nameOf(ev.player)} cantó ¡UNO!`;
+    case "uno_caught":
+      return `${nameOf(ev.catcher)} atrapó a ${nameOf(ev.target)} sin cantar ¡UNO! (+${ev.drawn})`;
     case "game_won":
-      return `🏆 ¡${nameOf(ev.winner)} ganó la partida!`;
+      return `${nameOf(ev.winner)} ganó la partida`;
   }
 }

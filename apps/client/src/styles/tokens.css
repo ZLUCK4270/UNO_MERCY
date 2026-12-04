@@ -1,0 +1,104 @@
+:root {
+  /* Tabletop & Arcade Surfaces (Tactile Arcade Tabletop) */
+  --surface-felt-deep: #0e1318;
+  --surface-felt-mid: #161f27;
+  --surface-felt-lit: #1e2a34;
+  --surface-panel: #141b22;
+  --surface-panel-raised: #1b242d;
+  --surface-panel-inset: #0c1116;
+  --border-bevel: #2b3744;
+  --border-bevel-strong: #3b4a5a;
+
+  /* Ink & Hierarchy */
+  --ink-primary: #f4f1ea;
+  --ink-secondary: #a9b5c2;
+  --ink-muted: #6e7c8b;
+
+  /* Calibrated Physical-Print Card Palette */
+  --card-red: #d92638;
+  --card-red-shade: #8f1120;
+  --card-red-highlight: #ec4b5b;
+
+  --card-blue: #1868b7;
+  --card-blue-shade: #0d3e73;
+  --card-blue-highlight: #3787d6;
+
+  --card-green: #229a54;
+  --card-green-shade: #125e32;
+  --card-green-highlight: #37b86c;
+
+  --card-yellow: #f2b705;
+  --card-yellow-shade: #b37d00;
+  --card-yellow-highlight: #ffd042;
+  --card-yellow-ink: #1c1606;
+
+  --card-wild: #15161d;
+  --card-wild-shade: #090a0f;
+  --card-wild-metal: #c7cdd8;
+  --card-wild-crimson: #e62e45;
+
+  /* Physical Card Stock Frame */
+  --card-stock: #f6f4ec;
+  --card-stock-edge: #d5d0c3;
+
+  /* Controlled Ambient Tabletop Lighting & Stack Tension */
+  --aura-red: rgba(217, 38, 56, 0.16);
+  --aura-blue: rgba(24, 104, 183, 0.17);
+  --aura-green: rgba(34, 154, 84, 0.16);
+  --aura-yellow: rgba(242, 183, 5, 0.14);
+  --aura-tension: rgba(230, 46, 69, 0.24);
+
+  /* Typography */
+  --font-display: "Rubik", "Bahnschrift", "Arial Black", sans-serif;
+  --font-ui: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+
+  /* Hard Print & Arcade Shadows (no diffuse SaaS glows) */
+  --shadow-print-sm: 1.5px 2px 0 rgba(10, 11, 16, 0.72);
+  --shadow-print-lg: 3px 4px 0 rgba(10, 11, 16, 0.8);
+  --shadow-card-rest: 0 4px 0 rgba(7, 9, 13, 0.6), 0 8px 14px -4px rgba(0, 0, 0, 0.55);
+  --shadow-card-lift: 0 10px 0 rgba(7, 9, 13, 0.45), 0 18px 24px -6px rgba(0, 0, 0, 0.68);
+  --shadow-arcade-panel: 0 4px 0 #090d11, inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.tabletop-felt {
+  background-color: var(--surface-felt-deep);
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23n)' opacity='0.045'/%3E%3Cpath d='M0 32h64M32 0v64' stroke='%23ffffff' stroke-opacity='0.018' stroke-width='1'/%3E%3C/svg%3E"),
+    radial-gradient(
+      ellipse 85% 65% at 50% 35%,
+      var(--surface-felt-lit) 0%,
+      var(--surface-felt-mid) 48%,
+      var(--surface-felt-deep) 100%
+    );
+}
+
+.arcade-panel {
+  background-color: var(--surface-panel);
+  border: 1.5px solid var(--border-bevel);
+  box-shadow: var(--shadow-arcade-panel);
+}
+
+.card-print-shadow-sm {
+  text-shadow: var(--shadow-print-sm);
+  filter: drop-shadow(1.5px 2px 0 rgba(10, 11, 16, 0.72));
+}
+
+.card-print-shadow-lg {
+  text-shadow: var(--shadow-print-lg);
+  filter: drop-shadow(3px 4px 0 rgba(10, 11, 16, 0.8));
+}
+
+.num-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

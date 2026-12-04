@@ -111,5 +111,50 @@ describe("UNO No Mercy frontend type helpers", () => {
     );
     expect(text).toContain("Bot-1");
     expect(text).toContain("25");
+
+    const unoCalledText = formatEventEs(
+      { event: "uno_called", player: 0 },
+      [
+        {
+          id: 0,
+          name: "Ana",
+          kind: { type: "human" },
+          card_count: 1,
+          eliminated: false,
+          called_uno: true,
+        },
+        {
+          id: 1,
+          name: "Bot-X",
+          kind: { type: "bot", difficulty: "ruthless" },
+          card_count: 5,
+          eliminated: false,
+        },
+      ]
+    );
+    expect(unoCalledText).toContain("Ana");
+    expect(unoCalledText).toContain("UNO");
+
+    const unoCaughtText = formatEventEs(
+      { event: "uno_caught", catcher: 1, target: 0, drawn: 2 },
+      [
+        {
+          id: 0,
+          name: "Ana",
+          kind: { type: "human" },
+          card_count: 3,
+          eliminated: false,
+        },
+        {
+          id: 1,
+          name: "Bot-X",
+          kind: { type: "bot", difficulty: "ruthless" },
+          card_count: 5,
+          eliminated: false,
+        },
+      ]
+    );
+    expect(unoCaughtText).toContain("Bot-X");
+    expect(unoCaughtText).toContain("+2");
   });
 });

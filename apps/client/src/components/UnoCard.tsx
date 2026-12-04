@@ -1,185 +1,192 @@
 import { motion } from "framer-motion";
-import type { Card, Color } from "../types/game";
+import { cardDisplayName, type Card, type Color } from "../types/game";
+import { CardSymbol, CornerIndex, NoMercyBackEmblem } from "./card/CardSymbols";
+
+export type CardSize = "xs" | "sm" | "md" | "lg";
 
 interface UnoCardProps {
   card: Card;
   playable?: boolean;
   dimmed?: boolean;
-  size?: "sm" | "md" | "lg";
+  size?: CardSize;
+  className?: string;
   onClick?: () => void;
 }
 
-const COLOR_STYLES: Record<
-  Color,
-  { bg: string; border: string; accent: string; text: string }
-> = {
-  red: {
-    bg: "from-rose-500 via-red-600 to-rose-700",
-    border: "border-rose-200/80",
-    accent: "text-rose-100",
-    text: "text-white",
-  },
-  yellow: {
-    bg: "from-amber-300 via-amber-400 to-yellow-500",
-    border: "border-amber-100/90",
-    accent: "text-amber-950",
-    text: "text-slate-950",
-  },
-  green: {
-    bg: "from-emerald-400 via-emerald-600 to-teal-700",
-    border: "border-emerald-200/80",
-    accent: "text-emerald-100",
-    text: "text-white",
-  },
-  blue: {
-    bg: "from-sky-500 via-blue-600 to-indigo-700",
-    border: "border-sky-200/80",
-    accent: "text-sky-100",
-    text: "text-white",
-  },
+const SIZE_CLASSES: Record<CardSize, string> = {
+  xs: "w-7 rounded-[6px] p-[2px]",
+  sm: "w-14 rounded-xl p-[3px]",
+  md: "w-20 sm:w-24 rounded-[14px] p-[3.5px]",
+  lg: "w-24 sm:w-28 rounded-2xl p-1",
 };
 
-const WILD_STYLE = {
-  bg: "from-zinc-800 via-zinc-900 to-black",
-  border: "border-fuchsia-400/80",
-  accent: "text-amber-300",
-  text: "text-white",
+const CORNER_TEXT_SIZE: Record<CardSize, string> = {
+  xs: "text-[8px]",
+  sm: "text-[11px]",
+  md: "text-xs sm:text-sm",
+  lg: "text-sm sm:text-base",
 };
 
-const SIZE_CLASSES: Record<"sm" | "md" | "lg", string> = {
-  sm: "w-14 h-20 rounded-xl text-xs",
-  md: "w-20 h-28 sm:w-24 sm:h-36 rounded-2xl text-sm",
-  lg: "w-24 h-36 sm:w-28 sm:h-40 rounded-2xl text-base",
+const COLOR_BODY: Record<Color, string> = {
+  red: "bg-gradient-to-br from-[#EC4B5B] via-[#D92638] to-[#8F1120] text-[#F6F4EC]",
+  blue: "bg-gradient-to-br from-[#3787D6] via-[#1868B7] to-[#0D3E73] text-[#F6F4EC]",
+  green: "bg-gradient-to-br from-[#37B86C] via-[#229A54] to-[#125E32] text-[#F6F4EC]",
+  yellow: "bg-gradient-to-br from-[#FFD042] via-[#F2B705] to-[#B37D00] text-[#1C1606]",
 };
-
-function getCardVisual(card: Card): {
-  corner: string;
-  center: string;
-  sublabel?: string;
-} {
-  switch (card.kind.kind) {
-    case "number": {
-      const val = String(card.kind.value);
-      if (card.kind.value === 7) {
-        return { corner: "7", center: "7", sublabel: "SWAP" };
-      }
-      if (card.kind.value === 0) {
-        return { corner: "0", center: "0", sublabel: "ROTA" };
-      }
-      return { corner: val, center: val };
-    }
-    case "skip":
-      return { corner: "⊘", center: "⊘", sublabel: "SALTA" };
-    case "reverse":
-      return { corner: "⇄", center: "⇄", sublabel: "REV" };
-    case "draw_two":
-      return { corner: "+2", center: "+2", sublabel: "ROBA" };
-    case "discard_all":
-      return { corner: "⇶", center: "ALL", sublabel: "DESCARTA" };
-    case "skip_everyone":
-      return { corner: "⊘⊘", center: "⊘⊘", sublabel: "A TODOS" };
-    case "draw_four":
-      return { corner: "+4", center: "+4", sublabel: "COLOR" };
-    case "wild_reverse_draw_four":
-      return { corner: "⇄+4", center: "⇄+4", sublabel: "NO MERCY" };
-    case "wild_color_roulette":
-      return { corner: "◎", center: "RULETA", sublabel: "COLOR" };
-    case "wild_draw_six":
-      return { corner: "+6", center: "+6", sublabel: "BRUTAL" };
-    case "wild_draw_ten":
-      return { corner: "+10", center: "+10", sublabel: "NO MERCY" };
-  }
-}
 
 export function UnoCard({
   card,
   playable = false,
   dimmed = false,
   size = "md",
+  className = "",
   onClick,
 }: UnoCardProps) {
-  const palette = card.color ? COLOR_STYLES[card.color] : WILD_STYLE;
-  const visual = getCardVisual(card);
   const isWild = card.color === null;
+  const isYellow = card.color === "yellow";
+  const isExtreme =
+    card.kind.kind === "wild_draw_six" || card.kind.kind === "wild_draw_ten";
+  const bodyClass = card.color
+    ? COLOR_BODY[card.color]
+    : "bg-gradient-to-br from-[#232533] via-[#15161D] to-[#090A0F] text-[#F6F4EC]";
 
   return (
     <motion.button
       type="button"
       onClick={onClick}
-      disabled={!onClick || (!playable && dimmed)}
-      whileHover={playable ? { y: -12, scale: 1.05 } : undefined}
-      whileTap={playable ? { scale: 0.96 } : undefined}
-      transition={{ type: "spring", stiffness: 380, damping: 24 }}
-      className={[
-        "relative select-none overflow-hidden border-2 bg-gradient-to-br p-1.5 shadow-card transition-opacity",
-        SIZE_CLASSES[size],
-        palette.bg,
-        palette.border,
-        palette.text,
+      disabled={!onClick}
+      aria-label={cardDisplayName(card)}
+      whileHover={
         playable
-          ? "cursor-pointer ring-2 ring-emerald-300/90 ring-offset-2 ring-offset-slate-950"
+          ? {
+              y: -14,
+              scale: 1.06,
+              transition: { type: "spring", stiffness: 420, damping: 24 },
+            }
+          : undefined
+      }
+      whileTap={
+        playable
+          ? {
+              y: -6,
+              scale: 0.97,
+              transition: { type: "spring", stiffness: 520, damping: 28 },
+            }
+          : undefined
+      }
+      className={[
+        "group relative aspect-[5/7] shrink-0 select-none border border-[#D5D0C3] bg-[#F6F4EC] text-left transition-[filter,opacity] duration-150",
+        SIZE_CLASSES[size],
+        playable
+          ? "cursor-pointer shadow-card-lift ring-2 ring-[#F6F4EC] ring-offset-2 ring-offset-[#0E1318]"
           : onClick
-            ? "cursor-not-allowed"
-            : "cursor-default",
-        dimmed ? "opacity-45 saturate-75" : "opacity-100",
+            ? "cursor-default shadow-card-rest"
+            : "cursor-default shadow-card-rest",
+        dimmed ? "opacity-45 brightness-75 saturate-75" : "opacity-100",
+        className,
       ].join(" ")}
     >
-      {/* Subtle wild 4-color corner stripe */}
-      {isWild && (
-        <div className="pointer-events-none absolute inset-x-0 top-0 flex h-1.5">
-          <span className="flex-1 bg-rose-500" />
-          <span className="flex-1 bg-amber-400" />
-          <span className="flex-1 bg-emerald-500" />
-          <span className="flex-1 bg-blue-500" />
-        </div>
-      )}
-
-      {/* Top-left corner */}
-      <span className="absolute left-1.5 top-1.5 font-black leading-none tracking-tight">
-        {visual.corner}
-      </span>
-
-      {/* Tilted center oval */}
-      <div className="flex h-full w-full flex-col items-center justify-center">
+      {/* Layer 2: Calibrated body + subtle diagonal print sheen */}
+      <div
+        className={[
+          "relative flex h-full w-full items-center justify-center overflow-hidden rounded-[10px]",
+          bodyClass,
+        ].join(" ")}
+      >
         <div
+          className="pointer-events-none absolute inset-0 bg-[linear-gradient(135deg,rgba(255,255,255,0.22)_0%,transparent_44%,rgba(0,0,0,0.28)_100%)]"
+          aria-hidden="true"
+        />
+
+        {/* Extreme No Mercy inner trim for Wild +6 / +10 */}
+        {isWild && (
+          <div
+            className={[
+              "pointer-events-none absolute inset-[3px] rounded-[7px] border",
+              isExtreme ? "border-[#E62E45]/75" : "border-[#C7CDD8]/35",
+            ].join(" ")}
+            aria-hidden="true"
+          />
+        )}
+
+        {/* Layer 3a: Top-left index */}
+        <span
           className={[
-            "flex h-[68%] w-[82%] -rotate-12 flex-col items-center justify-center rounded-[999px] border",
-            card.color === "yellow"
-              ? "border-slate-900/20 bg-white/45"
-              : "border-white/25 bg-black/25",
+            "pointer-events-none absolute left-1.5 top-1 z-10 font-display font-black tracking-tight",
+            isYellow ? "drop-shadow-[1px_1px_0_rgba(255,255,255,0.45)]" : "card-print-shadow-sm",
+            CORNER_TEXT_SIZE[size],
           ].join(" ")}
         >
-          <span
+          <CornerIndex kind={card.kind} />
+        </span>
+
+        {/* Layer 4 & 5: Tilted central oval + dedicated SVG symbol */}
+        <div
+          className={[
+            "relative flex h-[64%] w-[82%] -rotate-[16deg] items-center justify-center rounded-[999px] border-2",
+            isWild
+              ? isExtreme
+                ? "border-[#E62E45] bg-[#0B0C11]/85"
+                : "border-[#C7CDD8]/85 bg-[#0B0C11]/80"
+              : isYellow
+                ? "border-[#1C1606]/75 bg-[#B37D00]/25"
+                : "border-[#F6F4EC]/90 bg-black/20",
+          ].join(" ")}
+        >
+          <div
             className={[
-              "rotate-12 font-black tracking-tight",
-              visual.center.length >= 4
-                ? size === "sm"
-                  ? "text-[10px]"
-                  : "text-xs sm:text-sm"
-                : size === "sm"
-                  ? "text-base"
-                  : "text-xl sm:text-2xl",
+              "flex h-[84%] w-[84%] rotate-[16deg] items-center justify-center",
+              isYellow ? "drop-shadow-[1.5px_2px_0_rgba(255,255,255,0.4)]" : "card-print-shadow-lg",
             ].join(" ")}
           >
-            {visual.center}
-          </span>
-          {visual.sublabel && (
-            <span
-              className={[
-                "rotate-12 font-bold uppercase tracking-wider opacity-90",
-                size === "sm" ? "text-[7px]" : "text-[9px] sm:text-[10px]",
-              ].join(" ")}
-            >
-              {visual.sublabel}
-            </span>
-          )}
+            <CardSymbol kind={card.kind} isYellow={isYellow} className="h-full w-full" />
+          </div>
+        </div>
+
+        {/* Layer 3b: Bottom-right inverted index */}
+        <span
+          className={[
+            "pointer-events-none absolute bottom-1 right-1.5 z-10 rotate-180 font-display font-black tracking-tight",
+            isYellow ? "drop-shadow-[1px_1px_0_rgba(255,255,255,0.45)]" : "card-print-shadow-sm",
+            CORNER_TEXT_SIZE[size],
+          ].join(" ")}
+        >
+          <CornerIndex kind={card.kind} />
+        </span>
+
+        {/* Layer 6: Subtle top specular edge */}
+        <div
+          className="pointer-events-none absolute inset-x-0 top-0 h-[18%] bg-gradient-to-b from-white/20 to-transparent"
+          aria-hidden="true"
+        />
+      </div>
+    </motion.button>
+  );
+}
+
+interface UnoCardBackProps {
+  size?: CardSize;
+  className?: string;
+}
+
+export function UnoCardBack({ size = "md", className = "" }: UnoCardBackProps) {
+  return (
+    <div
+      className={[
+        "relative aspect-[5/7] shrink-0 select-none border border-[#D5D0C3] bg-[#F6F4EC] shadow-card-rest",
+        SIZE_CLASSES[size],
+        className,
+      ].join(" ")}
+      aria-hidden="true"
+    >
+      <div className="relative flex h-full w-full items-center justify-center overflow-hidden rounded-[8px] bg-gradient-to-br from-[#222532] via-[#15161D] to-[#090A0F]">
+        <div className="pointer-events-none absolute inset-[2px] rounded-[6px] border border-[#E62E45]/40" />
+        <div className="flex h-[58%] w-[82%] -rotate-[16deg] items-center justify-center rounded-[999px] border-2 border-[#F6F4EC]/85 bg-gradient-to-br from-[#EC4B5B] via-[#D92638] to-[#8F1120] p-1">
+          <div className="flex h-full w-full rotate-[16deg] items-center justify-center">
+            <NoMercyBackEmblem className="h-full w-full" />
+          </div>
         </div>
       </div>
-
-      {/* Bottom-right corner */}
-      <span className="absolute bottom-1.5 right-1.5 rotate-180 font-black leading-none tracking-tight">
-        {visual.corner}
-      </span>
-    </motion.button>
+    </div>
   );
 }
