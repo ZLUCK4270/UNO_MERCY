@@ -38,6 +38,7 @@ pub enum BotDifficulty {
     Easy,
     Normal,
     Hard,
+    Ruthless,
 }
 
 /// Whether a seat is controlled by a human player or a bot.
