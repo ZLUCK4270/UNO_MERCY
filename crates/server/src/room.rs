@@ -1093,12 +1093,16 @@ impl AppState {
             }
         };
 
+        let finished = finished_payload.is_some();
+        if let Some(payload) = finished_payload {
+            self.persist_match(payload).await;
+        }
+
         for (tx, msg) in outbound {
             let _ = tx.send(msg);
         }
 
-        if let Some(payload) = finished_payload {
-            self.persist_match(payload).await;
+        if finished {
             return;
         }
 
@@ -1258,16 +1262,16 @@ impl AppState {
                 (outbound, finished_payload, keep_going)
             };
 
+            let finished = finished_payload.is_some();
+            if let Some(payload) = finished_payload {
+                self.persist_match(payload).await;
+            }
+
             for (tx, msg) in outbound {
                 let _ = tx.send(msg);
             }
 
-            if let Some(payload) = finished_payload {
-                self.persist_match(payload).await;
-                return;
-            }
-
-            if !keep_going {
+            if finished || !keep_going {
                 return;
             }
         }

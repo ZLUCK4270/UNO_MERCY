@@ -1,25 +1,29 @@
 # Apartado: Servidor Online — Hardening, Deploy Gratuito y Prueba LAN (PC ↔ Android)
 
-- **Estado:** Listo para despliegue y prueba cruzada PC ↔ Android
+- **Estado:** Desplegado en Render (`https://uno-mercy-server-osub.onrender.com`) + Portal Web SPA y PWA instalados
 - **Última actualización:** 2026-12-04
 
 ## 1. Qué se hizo
-Se endureció el servidor autoritativo (`crates/server`) para entorno productivo, se agregó mantenimiento activo (*keepalive*) en WebSockets tanto en servidor como en cliente, se prepararon los manifiestos de despliegue gratuito para **Render** y **Fly.io** junto con un `Dockerfile` endurecido y se dejó documentada la guía práctica de prueba en red local PC ↔ Android.
+Se endureció el servidor autoritativo (`crates/server`) para entorno productivo, se habilitó el servido integrado de la **portada web visual de UNO Mercy** (`apps/client/dist`) con soporte **PWA** y bloque de descarga/instalación para **PC (Windows), Android e iOS**, se corrigió el orden de persistencia SQLite antes de `GameFinished`, se agregó mantenimiento activo (*keepalive*) en WebSockets y se desplegó en **Render Free** en `https://uno-mercy-server-osub.onrender.com`.
 
 ## 2. Cómo se hizo
 - **`crates/server/src/db.rs`:**
   - Activación de `PRAGMA journal_mode = WAL;` y `PRAGMA busy_timeout = 5000;` al conectar SQLite para evitar bloqueos de escritura concurrente al cerrar partidas.
   - Nuevo método `Database::ping()` (`SELECT 1`) para comprobación real de salud.
-- **`crates/server/src/lib.rs` y `crates/server/src/main.rs`:**
-  - `build_router_with_cors` permite restringir orígenes vía `CORS_ORIGINS` (lista separada por comas) en nube y mantiene CORS abierto en desarrollo si no se define.
+- **`crates/server/src/lib.rs`, `main.rs`, `routes.rs` y `room.rs`:**
+  - `build_router_with_options` acepta `CORS_ORIGINS` (lista separada por comas) y `STATIC_DIR` (por defecto `/app/public` si contiene `index.html`) para servir la portada React/Vite en `/` con *fallback* SPA seguro (validando `canonicalize` contra *path traversal*).
   - `shutdown_signal()` maneja `Ctrl+C` (y `SIGTERM` en Linux/Docker) con `with_graceful_shutdown` para drenar conexiones limpiamente.
-- **`crates/server/src/routes.rs`:**
-  - `/health` ahora consulta `state.db.ping().await` y devuelve `200 OK` (`db: "ok"`) o `503 SERVICE_UNAVAILABLE` (`db: "degraded"`).
+  - `/health` consulta `state.db.ping().await` y devuelve `200 OK` (`db: "ok"`) o `503 SERVICE_UNAVAILABLE` (`db: "degraded"`).
   - `/api/stats` y `/api/matches/recent` registran errores internos con `tracing::error!` sin filtrar detalles crudos de SQLite al cliente.
   - `/ws` limita `max_message_size` y `max_frame_size` a `16 KiB` y envía `Message::Ping` cada `25s` para evitar cortes por *timeouts* de proxies o Wi-Fi móvil.
+  - `handle_game_action` y `drive_bot_turns` en `room.rs` ejecutan `persist_match` **antes** de emitir `ServerMessage::GameFinished`, eliminando la condición de carrera al consultar historial tras cerrar partida.
 - **`crates/server/Dockerfile` y `.dockerignore`:**
-  - Imagen multi-stage sobre `rust:1-bookworm` → `debian:bookworm-slim` con usuario no-root (`appuser`), directorio `/app/data` con permisos propios y `HEALTHCHECK` HTTP contra `/health`.
+  - Imagen multi-stage en 3 etapas (`node:22-slim` para compilar `apps/client/dist` → `rust:1-bookworm` para `server` → `debian:bookworm-slim`) con usuario no-root (`appuser` UID `1000`), `STATIC_DIR=/app/public` y `HEALTHCHECK` HTTP contra `/health`.
   - `.dockerignore` excluye `target/`, `node_modules/`, `dist/`, `.git/` y bases locales para acelerar el *build* remoto.
+- **`apps/client` (Portal Web, PWA y Multi-plataforma):**
+  - `public/uno-icon.svg`, `public/manifest.webmanifest` y meta tags en `index.html` para instalar como PWA en escritorio/móvil y pantalla completa en Safari iOS.
+  - `src/utils/storage.ts` (`resolveDefaultServerUrl`) conecta automáticamente contra `window.location.origin` desde web o contra `https://uno-mercy-server-osub.onrender.com` en clientes Tauri empaquetados.
+  - `src/views/GameHubView.tsx` añade la sección **Instalar App (Offline + Online)** con enlaces para **PC (Windows)**, **Android (APK)**, botón automático PWA (`beforeinstallprompt`) y guía **iOS (Safari)**.
 - **`render.yaml` y `fly.toml`:**
   - `render.yaml` listo para Blueprint gratuito con `healthCheckPath: /health`.
   - `fly.toml` listo con `force_https = true`, máquina compartida (`256mb`) y volumen persistente `uno_mercy_data` montado en `/app/data`.
@@ -31,11 +35,11 @@ Se endureció el servidor autoritativo (`crates/server`) para entorno productivo
 - `.\scripts\check.ps1`:
   - `cargo fmt --all -- --check`: **OK**
   - `cargo clippy --workspace --all-targets -- -D warnings`: **0 warnings**
-  - `cargo test --workspace`: `game_uno_nomercy` (**16 passed; 0 failed**), `server` (**10 passed; 0 failed**, incluyendo verificación `db: "ok"` en `/health` y `cors_restricted_origins_only_echoes_allowed_origin`).
+  - `cargo test --workspace`: `game_uno_nomercy` (**16 passed; 0 failed**), `server` (**11 passed; 0 failed**, incluyendo `health_and_games_endpoints_return_ok`, `cors_restricted_origins_only_echoes_allowed_origin`, `static_dir_serves_web_client_and_blocks_traversal` y `rematch_with_nonzero_bot_delay_does_not_stall`).
 - `apps/client`:
   - `npm run typecheck`: **0 errores**.
   - `npm test`: **5 archivos / 19 tests en verde** (incluye `src/__tests__/wsTransport.test.ts`).
-  - `npm run build`: **`vite build` exitoso (`exit 0`, 5.76s)**.
+  - `npm run build`: **`vite build` exitoso (`exit 0`, 5.81s)**.
 
 ## 4. Guía rápida: Prueba en vivo PC ↔ Android (LAN)
 1. **En la PC (PowerShell):** abrir el firewall local para TCP `3000` si Windows lo solicita y levantar el servidor:

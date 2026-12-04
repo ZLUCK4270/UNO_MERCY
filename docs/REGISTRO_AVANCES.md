@@ -203,6 +203,29 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 
 ---
 
+### Avance #07 — Portal Web Full-Stack en Render, PWA e Instalador PC / Android / iOS
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Hacer que `https://uno-mercy-server-osub.onrender.com` sirva directamente la portada visual de **UNO Show 'Em No Mercy**, habilitar instalación PWA e incluir accesos de instalación para **PC (Windows), Android e iOS**, además de corregir la carrera de guardado `persist_match` antes de `GameFinished`.
+
+#### Documentación modular del apartado
+- [`docs/avances/06-hardening-y-deploy-servidor.md`](./avances/06-hardening-y-deploy-servidor.md)
+
+#### Archivos creados y modificados
+- `crates/server/src/routes.rs`, `lib.rs` y `main.rs`: servidor estático SPA seguro (`serve_static_app`) con `STATIC_DIR`, protección contra *path traversal* y `fallback` hacia `index.html`.
+- `crates/server/src/room.rs`: `persist_match` ejecutado antes de transmitir `ServerMessage::GameFinished`.
+- `crates/server/Dockerfile`: build en 3 etapas (`node:22-slim` + `rust:1-bookworm` → `debian:bookworm-slim`) sirviendo `/app/public`.
+- `apps/client/public/uno-icon.svg`, `manifest.webmanifest`, `index.html`: manifiesto PWA, icono vectorial y meta tags iOS/Android.
+- `apps/client/src/utils/storage.ts` y `src/views/GameHubView.tsx`: autodetección de `window.location.origin` / URL Render y panel de instalación **PC · Android · iOS**.
+- `crates/server/src/tests.rs`: nuevo test `static_dir_serves_web_client_and_blocks_traversal`.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **11 passed; 0 failed**).
+- `apps/client`: `npm run typecheck` OK (`0 errores`) · `npm test` (**5 archivos / 19 passed; 0 failed**) · `npm run build` OK (`vite build`, `exit 0`, 5.81s).
+
+---
+
 ## 3. Plantilla para Nuevos Avances (Copiar en cada PR / Commit)
 
 ```markdown

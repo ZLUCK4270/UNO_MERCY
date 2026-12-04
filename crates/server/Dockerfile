@@ -1,4 +1,13 @@
-FROM rust:1-bookworm AS builder
+FROM node:22-slim AS web-builder
+
+WORKDIR /web
+COPY apps/client/package.json apps/client/package-lock.json ./
+RUN npm ci
+
+COPY apps/client ./
+RUN npm run build
+
+FROM rust:1-bookworm AS rust-builder
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y pkg-config libssl-dev && rm -rf /var/lib/apt/lists/*
@@ -13,17 +22,19 @@ FROM debian:bookworm-slim
 WORKDIR /app
 RUN apt-get update && apt-get install -y ca-certificates libsqlite3-0 curl && rm -rf /var/lib/apt/lists/*
 
-COPY --from=builder /app/target/release/server /usr/local/bin/uno-mercy-server
-
 RUN useradd -m -u 1000 appuser \
-    && mkdir -p /app/data \
+    && mkdir -p /app/data /app/public \
     && chown -R appuser:appuser /app
+
+COPY --from=rust-builder /app/target/release/server /usr/local/bin/uno-mercy-server
+COPY --from=web-builder --chown=appuser:appuser /web/dist /app/public
 
 USER appuser
 
 ENV HOST=0.0.0.0
 ENV PORT=3000
 ENV DATABASE_URL=sqlite:///app/data/uno_mercy.db?mode=rwc
+ENV STATIC_DIR=/app/public
 ENV RUST_LOG=server=info,tower_http=info
 
 EXPOSE 3000

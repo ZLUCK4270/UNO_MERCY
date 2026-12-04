@@ -12,7 +12,29 @@ const SERVER_URL_KEY = "uno_mercy_server_url";
 const RECONNECT_SESSION_KEY = "uno_mercy_reconnect_session";
 
 const DEFAULT_PLAYER_NAME = "Jugador";
-const DEFAULT_SERVER_URL = "http://localhost:3000";
+const LOCAL_DEV_SERVER_URL = "http://localhost:3000";
+const RENDER_PROD_URL = "https://uno-mercy-server-osub.onrender.com";
+
+export function resolveDefaultServerUrl(): string {
+  if (typeof window === "undefined" || !window.location) {
+    return LOCAL_DEV_SERVER_URL;
+  }
+  const { protocol, hostname, origin } = window.location;
+  if (
+    "__TAURI_INTERNALS__" in window &&
+    (hostname === "tauri.localhost" || protocol === "tauri:")
+  ) {
+    return RENDER_PROD_URL;
+  }
+  if (
+    (protocol === "https:" || protocol === "http:") &&
+    hostname !== "localhost" &&
+    hostname !== "127.0.0.1"
+  ) {
+    return origin;
+  }
+  return LOCAL_DEV_SERVER_URL;
+}
 
 function resolveStorage(storage?: StorageLike): StorageLike | undefined {
   if (storage) return storage;
@@ -45,9 +67,9 @@ export function loadServerUrl(storage?: StorageLike): string {
   try {
     const store = resolveStorage(storage);
     const value = store?.getItem(SERVER_URL_KEY);
-    return value && value.trim().length > 0 ? value : DEFAULT_SERVER_URL;
+    return value && value.trim().length > 0 ? value : resolveDefaultServerUrl();
   } catch {
-    return DEFAULT_SERVER_URL;
+    return resolveDefaultServerUrl();
   }
 }
 

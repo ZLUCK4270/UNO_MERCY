@@ -1,0 +1,18 @@
+{
+  "name": "UNO Show 'Em No Mercy",
+  "short_name": "UNO Mercy",
+  "description": "UNO Show 'Em No Mercy — Juega online en tiempo real o instala la app en PC, Android e iOS.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090D11",
+  "theme_color": "#D92638",
+  "icons": [
+    {
+      "src": "/uno-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

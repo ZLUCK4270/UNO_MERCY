@@ -12,7 +12,7 @@ use tower::ServiceExt;
 use crate::db::Database;
 use crate::protocol::{ClientMessage, ServerMessage};
 use crate::room::AppState;
-use crate::{build_router, build_router_with_cors};
+use crate::{build_router, build_router_with_cors, build_router_with_options};
 
 async fn setup_test_state() -> Arc<AppState> {
     let db = Database::connect("sqlite::memory:")
@@ -893,4 +893,79 @@ async fn cors_restricted_origins_only_echoes_allowed_origin() {
         .headers()
         .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
         .is_none());
+}
+
+#[tokio::test]
+async fn static_dir_serves_web_client_and_blocks_traversal() {
+    let dir = std::env::temp_dir().join(format!("uno_mercy_static_test_{}", std::process::id()));
+    let assets_dir = dir.join("assets");
+    std::fs::create_dir_all(&assets_dir).unwrap();
+    std::fs::write(
+        dir.join("index.html"),
+        "<html><body>UNO Mercy</body></html>",
+    )
+    .unwrap();
+    std::fs::write(assets_dir.join("app.js"), "console.log('uno');").unwrap();
+
+    let state = setup_test_state().await;
+    let app = build_router_with_options(state, None, Some(dir.clone()));
+
+    let root_resp = app
+        .clone()
+        .oneshot(Request::builder().uri("/").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(root_resp.status(), StatusCode::OK);
+    assert_eq!(
+        root_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/html; charset=utf-8"
+    );
+    let root_body = root_resp.into_body().collect().await.unwrap().to_bytes();
+    assert!(std::str::from_utf8(&root_body)
+        .unwrap()
+        .contains("UNO Mercy"));
+
+    let js_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/assets/app.js")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(js_resp.status(), StatusCode::OK);
+    assert_eq!(
+        js_resp.headers().get(header::CONTENT_TYPE).unwrap(),
+        "text/javascript; charset=utf-8"
+    );
+
+    let health_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(health_resp.status(), StatusCode::OK);
+    let health_body = health_resp.into_body().collect().await.unwrap().to_bytes();
+    let json: Value = serde_json::from_slice(&health_body).unwrap();
+    assert_eq!(json["status"], "ok");
+
+    let traversal_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/../Cargo.toml")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_ne!(traversal_resp.status(), StatusCode::OK);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -1,10 +1,11 @@
+use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::IntoResponse;
+use axum::http::{header, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
 use axum::Json;
 use engine_core::{BoardGame, GameMeta};
 use futures_util::{SinkExt, StreamExt};
@@ -139,4 +140,85 @@ async fn handle_ws_socket(socket: WebSocket, state: Arc<AppState>) {
 
     state.unregister_connection(&conn_id).await;
     writer.abort();
+}
+
+fn static_content_type(path: &Path) -> &'static str {
+    match path.extension().and_then(|e| e.to_str()).unwrap_or("") {
+        "html" => "text/html; charset=utf-8",
+        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "ico" => "image/x-icon",
+        "webmanifest" => "application/manifest+json; charset=utf-8",
+        "json" => "application/json",
+        "woff2" => "font/woff2",
+        _ => "application/octet-stream",
+    }
+}
+
+fn build_static_response(path: &Path, bytes: Vec<u8>, is_asset: bool) -> Response {
+    let content_type = static_content_type(path);
+    let cache_control = if is_asset {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-cache"
+    };
+
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type),
+            (header::CACHE_CONTROL, cache_control),
+        ],
+        bytes,
+    )
+        .into_response()
+}
+
+pub async fn serve_static_app(static_dir: PathBuf, uri: Uri) -> Response {
+    let rel_raw = uri.path().trim_start_matches('/');
+    if rel_raw == "api" || rel_raw.starts_with("api/") || rel_raw == "ws" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+
+    let rel_path = if rel_raw.is_empty() {
+        "index.html"
+    } else {
+        rel_raw
+    };
+
+    let rel = Path::new(rel_path);
+    if rel.components().any(|c| {
+        matches!(
+            c,
+            Component::ParentDir | Component::RootDir | Component::Prefix(_)
+        )
+    }) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+
+    let Ok(canon_root) = tokio::fs::canonicalize(&static_dir).await else {
+        return StatusCode::NOT_FOUND.into_response();
+    };
+
+    let candidate = static_dir.join(rel);
+    if let Ok(canon_file) = tokio::fs::canonicalize(&candidate).await {
+        if canon_file.starts_with(&canon_root) && canon_file.is_file() {
+            if let Ok(bytes) = tokio::fs::read(&canon_file).await {
+                let is_asset = rel_path.starts_with("assets/");
+                return build_static_response(&canon_file, bytes, is_asset);
+            }
+        }
+    }
+
+    // Fall back to SPA index.html for client-side routes without file extensions.
+    if !rel_path.starts_with("assets/") && rel.extension().is_none() {
+        let index_path = static_dir.join("index.html");
+        if let Ok(bytes) = tokio::fs::read(&index_path).await {
+            return build_static_response(&index_path, bytes, false);
+        }
+    }
+
+    StatusCode::NOT_FOUND.into_response()
 }

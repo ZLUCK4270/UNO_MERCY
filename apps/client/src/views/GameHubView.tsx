@@ -2,21 +2,35 @@ import { useEffect, useState } from "react";
 import {
   BookOpen,
   Bot,
+  CheckCircle2,
   Crown,
   Dices,
+  Download,
+  ExternalLink,
   Flame,
   Globe,
+  Monitor,
   RefreshCw,
+  Share2,
+  Smartphone,
   Trophy,
   User,
 } from "lucide-react";
 import { UnoCard } from "../components/UnoCard";
+import { isTauriRuntime } from "../transport/GameTransport";
 import {
   fetchHealth,
   fetchRecentMatches,
   fetchStats,
 } from "../transport/WebSocketTransport";
 import type { Card, MatchRecord, PlayerStat } from "../types/game";
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt(): Promise<void>;
+  userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
+}
+
+const RELEASES_URL = "https://github.com/ZLUCK4270/UNO_MERCY/releases";
 
 interface GameHubViewProps {
   playerName: string;
@@ -57,6 +71,40 @@ export function GameHubView({
   const [stats, setStats] = useState<PlayerStat[]>([]);
   const [recent, setRecent] = useState<MatchRecord[]>([]);
   const [loadingStats, setLoadingStats] = useState(false);
+  const [installPrompt, setInstallPrompt] =
+    useState<BeforeInstallPromptEvent | null>(null);
+  const [pwaInstalled, setPwaInstalled] = useState(false);
+  const [showIosGuide, setShowIosGuide] = useState(false);
+
+  const inTauri = isTauriRuntime();
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const onBeforeInstall = (ev: Event) => {
+      ev.preventDefault();
+      setInstallPrompt(ev as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setInstallPrompt(null);
+      setPwaInstalled(true);
+    };
+    window.addEventListener("beforeinstallprompt", onBeforeInstall);
+    window.addEventListener("appinstalled", onInstalled);
+    return () => {
+      window.removeEventListener("beforeinstallprompt", onBeforeInstall);
+      window.removeEventListener("appinstalled", onInstalled);
+    };
+  }, []);
+
+  const handleInstallPwa = async () => {
+    if (!installPrompt) return;
+    await installPrompt.prompt();
+    const choice = await installPrompt.userChoice;
+    if (choice.outcome === "accepted") {
+      setInstallPrompt(null);
+      setPwaInstalled(true);
+    }
+  };
 
   const refreshServerInfo = async () => {
     setLoadingStats(true);
@@ -188,6 +236,116 @@ export function GameHubView({
                   Multijugador Online
                 </button>
               </div>
+            </div>
+
+            {/* Install app hub: PC, Android & iOS */}
+            <div className="arcade-panel rounded-3xl p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-display text-base font-black text-arcade-ink">
+                    Instalar App (Offline + Online)
+                  </h3>
+                  <p className="mt-0.5 text-xs text-arcade-inkMuted">
+                    Juega desde aquí en la web o instala la app nativa para jugar también Offline contra bots.
+                  </p>
+                </div>
+                {(inTauri || pwaInstalled) && (
+                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-uno-green/60 bg-[#10261A] px-2.5 py-1 text-[11px] font-extrabold text-uno-green">
+                    <CheckCircle2 className="h-3.5 w-3.5" />
+                    {inTauri ? "App Nativa Activa" : "App Instalada"}
+                  </span>
+                )}
+              </div>
+
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                {/* PC (Windows) */}
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-arcade-bevel bg-arcade-panelInset p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-uno-blue/60 bg-[#102235] text-uno-blue">
+                      <Monitor className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="font-display text-sm font-black text-arcade-ink">
+                        PC (Windows)
+                      </h4>
+                      <p className="mt-0.5 text-xs leading-relaxed text-arcade-inkMuted">
+                        Instalador nativo Tauri (.exe / .msi) con motor Rust Offline y modo Online.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={RELEASES_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-uno-blue px-3.5 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_3px_0_#0D3E73] transition hover:brightness-110 active:translate-y-[1px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Descargar PC
+                      <ExternalLink className="h-3 w-3 opacity-80" />
+                    </a>
+                    {installPrompt && (
+                      <button
+                        type="button"
+                        onClick={() => void handleInstallPwa()}
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-uno-yellow bg-[#252010] px-3 py-2.5 font-display text-xs font-black uppercase text-uno-yellow transition hover:brightness-110"
+                      >
+                        Instalar Web (PWA)
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Android & iOS */}
+                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-arcade-bevel bg-arcade-panelInset p-4">
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-uno-green/60 bg-[#10261A] text-uno-green">
+                      <Smartphone className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h4 className="font-display text-sm font-black text-arcade-ink">
+                        Android e iOS
+                      </h4>
+                      <p className="mt-0.5 text-xs leading-relaxed text-arcade-inkMuted">
+                        Descarga el APK para Android (Offline + Online) o agrega la app web en iPhone/iPad.
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={RELEASES_URL}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-uno-green px-3.5 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_3px_0_#125E32] transition hover:brightness-110 active:translate-y-[1px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Android (APK)
+                      <ExternalLink className="h-3 w-3 opacity-80" />
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => setShowIosGuide((v) => !v)}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-arcade-bevel bg-arcade-panel px-3 py-2.5 font-display text-xs font-black uppercase text-arcade-ink transition hover:border-arcade-bevelStrong"
+                    >
+                      <Share2 className="h-3.5 w-3.5 text-uno-yellow" />
+                      iOS
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {showIosGuide && (
+                <div className="mt-3 rounded-2xl border border-uno-yellow/60 bg-[#252010] px-4 py-3 text-xs text-arcade-ink">
+                  <p className="font-display font-black uppercase tracking-wide text-uno-yellow">
+                    Instalar en iPhone / iPad (Safari)
+                  </p>
+                  <p className="mt-1 leading-relaxed text-arcade-inkMuted">
+                    1. Abre esta URL en <strong className="text-arcade-ink">Safari</strong> · 2. Toca el botón{" "}
+                    <strong className="text-arcade-ink">Compartir</strong> · 3. Elige{" "}
+                    <strong className="text-arcade-ink">Agregar a pantalla de inicio</strong> para abrir UNO Mercy en pantalla completa.
+                  </p>
+                </div>
+              )}
             </div>
 
             {/* Future modular hub games */}
