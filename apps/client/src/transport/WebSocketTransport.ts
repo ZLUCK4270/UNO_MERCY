@@ -42,6 +42,7 @@ export class WebSocketTransport implements GameTransport {
   private socket: WebSocket | null = null;
   private listeners = new Set<(msg: ServerMessage) => void>();
   private statusListeners = new Set<(connected: boolean) => void>();
+  private pingTimer: ReturnType<typeof setInterval> | null = null;
   private isConnected = false;
 
   subscribe(listener: (msg: ServerMessage) => void): () => void {
@@ -83,6 +84,12 @@ export class WebSocketTransport implements GameTransport {
       let settled = false;
       ws.onopen = () => {
         this.setConnected(true);
+        this.stopPingLoop();
+        this.pingTimer = setInterval(() => {
+          if (this.socket && this.socket.readyState === WebSocket.OPEN) {
+            this.socket.send(JSON.stringify({ type: "ping" }));
+          }
+        }, 25_000);
         if (!settled) {
           settled = true;
           resolve();
@@ -110,6 +117,7 @@ export class WebSocketTransport implements GameTransport {
       };
 
       ws.onclose = () => {
+        this.stopPingLoop();
         this.setConnected(false);
         if (this.socket === ws) {
           this.socket = null;
@@ -146,7 +154,15 @@ export class WebSocketTransport implements GameTransport {
     this.sendMessage({ type: "rematch" });
   }
 
+  private stopPingLoop(): void {
+    if (this.pingTimer !== null) {
+      clearInterval(this.pingTimer);
+      this.pingTimer = null;
+    }
+  }
+
   private closeSocketOnly(): void {
+    this.stopPingLoop();
     if (this.socket) {
       this.socket.onopen = null;
       this.socket.onmessage = null;

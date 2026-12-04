@@ -8,6 +8,7 @@ mod tests;
 
 use std::sync::Arc;
 
+use axum::http::HeaderValue;
 use axum::routing::get;
 use axum::Router;
 use tower_http::cors::{Any, CorsLayer};
@@ -15,12 +16,26 @@ use tower_http::trace::TraceLayer;
 
 use crate::room::AppState;
 
-/// Builds the Axum router shared by the binary entrypoint and integration tests.
+/// Builds the Axum router with permissive CORS (used by local dev and tests).
 pub fn build_router(state: Arc<AppState>) -> Router {
-    let cors = CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods(Any)
-        .allow_headers(Any);
+    build_router_with_cors(state, None)
+}
+
+/// Builds the Axum router with optional restricted CORS origins for cloud deploys.
+pub fn build_router_with_cors(
+    state: Arc<AppState>,
+    allowed_origins: Option<Vec<HeaderValue>>,
+) -> Router {
+    let cors = match allowed_origins {
+        Some(origins) if !origins.is_empty() => CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods(Any)
+            .allow_headers(Any),
+        _ => CorsLayer::new()
+            .allow_origin(Any)
+            .allow_methods(Any)
+            .allow_headers(Any),
+    };
 
     Router::new()
         .route("/health", get(routes::health))

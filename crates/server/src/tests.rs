@@ -2,17 +2,17 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::http::{Request, StatusCode};
+use axum::http::{header, HeaderValue, Request, StatusCode};
 use engine_core::{BotDifficulty, PlayerId};
 use http_body_util::BodyExt;
 use serde_json::Value;
 use tokio::sync::mpsc;
 use tower::ServiceExt;
 
-use crate::build_router;
 use crate::db::Database;
 use crate::protocol::{ClientMessage, ServerMessage};
 use crate::room::AppState;
+use crate::{build_router, build_router_with_cors};
 
 async fn setup_test_state() -> Arc<AppState> {
     let db = Database::connect("sqlite::memory:")
@@ -70,6 +70,7 @@ async fn health_and_games_endpoints_return_ok() {
     let body = health_resp.into_body().collect().await.unwrap().to_bytes();
     let json: Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["status"], "ok");
+    assert_eq!(json["db"], "ok");
 
     let games_resp = app
         .oneshot(
@@ -842,4 +843,43 @@ async fn rematch_with_nonzero_bot_delay_does_not_stall() {
 
     let recent = state.db.recent_matches(10).await.unwrap();
     assert_eq!(recent.len(), 2);
+}
+
+#[tokio::test]
+async fn cors_restricted_origins_only_echoes_allowed_origin() {
+    let state = setup_test_state().await;
+    let allowed = HeaderValue::from_static("https://uno-mercy.example.com");
+    let app = build_router_with_cors(state, Some(vec![allowed.clone()]));
+
+    let ok_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .header(header::ORIGIN, "https://uno-mercy.example.com")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(ok_resp.status(), StatusCode::OK);
+    assert_eq!(
+        ok_resp.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+        Some(&allowed)
+    );
+
+    let blocked_resp = app
+        .oneshot(
+            Request::builder()
+                .uri("/health")
+                .header(header::ORIGIN, "https://evil.example.org")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert!(blocked_resp
+        .headers()
+        .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+        .is_none());
 }

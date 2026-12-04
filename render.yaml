@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: uno-mercy-server
+    runtime: docker
+    dockerfilePath: ./crates/server/Dockerfile
+    dockerContext: .
+    plan: free
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        value: sqlite:///app/data/uno_mercy.db?mode=rwc
+      - key: RUST_LOG
+        value: server=info,tower_http=info

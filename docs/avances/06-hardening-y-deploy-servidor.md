@@ -1,0 +1,65 @@
+# Apartado: Servidor Online — Hardening, Deploy Gratuito y Prueba LAN (PC ↔ Android)
+
+- **Estado:** Listo para despliegue y prueba cruzada PC ↔ Android
+- **Última actualización:** 2026-12-04
+
+## 1. Qué se hizo
+Se endureció el servidor autoritativo (`crates/server`) para entorno productivo, se agregó mantenimiento activo (*keepalive*) en WebSockets tanto en servidor como en cliente, se prepararon los manifiestos de despliegue gratuito para **Render** y **Fly.io** junto con un `Dockerfile` endurecido y se dejó documentada la guía práctica de prueba en red local PC ↔ Android.
+
+## 2. Cómo se hizo
+- **`crates/server/src/db.rs`:**
+  - Activación de `PRAGMA journal_mode = WAL;` y `PRAGMA busy_timeout = 5000;` al conectar SQLite para evitar bloqueos de escritura concurrente al cerrar partidas.
+  - Nuevo método `Database::ping()` (`SELECT 1`) para comprobación real de salud.
+- **`crates/server/src/lib.rs` y `crates/server/src/main.rs`:**
+  - `build_router_with_cors` permite restringir orígenes vía `CORS_ORIGINS` (lista separada por comas) en nube y mantiene CORS abierto en desarrollo si no se define.
+  - `shutdown_signal()` maneja `Ctrl+C` (y `SIGTERM` en Linux/Docker) con `with_graceful_shutdown` para drenar conexiones limpiamente.
+- **`crates/server/src/routes.rs`:**
+  - `/health` ahora consulta `state.db.ping().await` y devuelve `200 OK` (`db: "ok"`) o `503 SERVICE_UNAVAILABLE` (`db: "degraded"`).
+  - `/api/stats` y `/api/matches/recent` registran errores internos con `tracing::error!` sin filtrar detalles crudos de SQLite al cliente.
+  - `/ws` limita `max_message_size` y `max_frame_size` a `16 KiB` y envía `Message::Ping` cada `25s` para evitar cortes por *timeouts* de proxies o Wi-Fi móvil.
+- **`crates/server/Dockerfile` y `.dockerignore`:**
+  - Imagen multi-stage sobre `rust:1-bookworm` → `debian:bookworm-slim` con usuario no-root (`appuser`), directorio `/app/data` con permisos propios y `HEALTHCHECK` HTTP contra `/health`.
+  - `.dockerignore` excluye `target/`, `node_modules/`, `dist/`, `.git/` y bases locales para acelerar el *build* remoto.
+- **`render.yaml` y `fly.toml`:**
+  - `render.yaml` listo para Blueprint gratuito con `healthCheckPath: /health`.
+  - `fly.toml` listo con `force_https = true`, máquina compartida (`256mb`) y volumen persistente `uno_mercy_data` montado en `/app/data`.
+- **`apps/client/src/transport/WebSocketTransport.ts` y `src/__tests__/wsTransport.test.ts`:**
+  - *Keepalive* cliente cada `25s` enviando `{"type":"ping"}` con limpieza estricta de temporizador al cerrar o desconectar.
+  - Tests unitarios para normalización `https:// → wss://`, `http:// → ws://` y direcciones LAN.
+
+## 3. Resultados y verificación
+- `.\scripts\check.ps1`:
+  - `cargo fmt --all -- --check`: **OK**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **0 warnings**
+  - `cargo test --workspace`: `game_uno_nomercy` (**16 passed; 0 failed**), `server` (**10 passed; 0 failed**, incluyendo verificación `db: "ok"` en `/health` y `cors_restricted_origins_only_echoes_allowed_origin`).
+- `apps/client`:
+  - `npm run typecheck`: **0 errores**.
+  - `npm test`: **5 archivos / 19 tests en verde** (incluye `src/__tests__/wsTransport.test.ts`).
+  - `npm run build`: **`vite build` exitoso (`exit 0`, 5.76s)**.
+
+## 4. Guía rápida: Prueba en vivo PC ↔ Android (LAN)
+1. **En la PC (PowerShell):** abrir el firewall local para TCP `3000` si Windows lo solicita y levantar el servidor:
+   ```powershell
+   cd C:\UNO_MERCY
+   cargo run -p server
+   ```
+   Obtener la IP local de tu PC en la misma red Wi-Fi (`ipconfig` → dirección IPv4, por ejemplo `192.168.1.50`).
+2. **En Android (APK o navegador móvil en el mismo Wi-Fi):**
+   - Ir a **Modo Online** y en el campo **Servidor** ingresar `http://<IP-DE-TU-PC>:3000`.
+   - Tocar **Conectar** y unirse por código a la sala creada desde tu PC Tauri Desktop (o viceversa).
+   - El cliente convierte automáticamente `http://...` a `ws://.../ws` y mantiene la sesión viva cada `25s`.
+
+## 5. Guía rápida: Deploy gratuito en la nube (`wss://`)
+- **Opción A — Fly.io (con SQLite persistente en volumen `/app/data`):**
+  1. Instalar `flyctl` e iniciar sesión (`fly auth login`).
+  2. Crear el volumen gratuito en tu región (`gru` / la más cercana): `fly volumes create uno_mercy_data --size 1 --region gru`.
+  3. Desplegar desde la raíz del repo: `fly deploy`.
+  4. Usar la URL `https://<tu-app>.fly.dev` en el campo **Servidor** de UNO Mercy (`WebSocketTransport` usa `wss://.../ws` automático).
+- **Opción B — Render (Blueprint desde GitHub):**
+  1. Conectar el repositorio en Render → **New + → Blueprint** (detecta `render.yaml` en la raíz).
+  2. Configurar opcionalmente `CORS_ORIGINS` si querés limitar orígenes web.
+  3. Copiar la URL `https://<servicio>.onrender.com` en el cliente. *(Nota: el plan free de Render usa disco efímero y suspende tras inactividad; Fly.io con `[mounts]` conserva SQLite entre reinicios.)*
+
+## 6. Qué falta hacer
+- Probar físicamente una partida PC ↔ Android usando tu IP LAN o desplegar el servidor en Fly.io / Render y hacer el commit correspondiente a este bloque.
+- **Paso 4 (siguiente bloque mayor):** sumar un segundo juego al Hub reutilizando `DynBoardGame` (ej. **Dominó** o **Ludo**).

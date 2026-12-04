@@ -9,6 +9,7 @@
 | **Reglas Oficiales No Mercy** | [03-reglas-oficiales-no-mercy.md](./03-reglas-oficiales-no-mercy.md) | **Listo (HWV18 completo)** | 2026-12-04 |
 | **Jugadores y Bots IA** | [04-jugadores-y-bots-ia.md](./04-jugadores-y-bots-ia.md) | **Listo (4 niveles incl. Despiadado)** | 2026-12-04 |
 | **Animaciones y Game Feel ("Juice")** | [05-animaciones-y-game-feel.md](./05-animaciones-y-game-feel.md) | **Listo (Fase 4 completada)** | 2026-12-04 |
+| **Servidor Online, Hardening y Deploy** | [06-hardening-y-deploy-servidor.md](./06-hardening-y-deploy-servidor.md) | **Listo (Hardening + Render/Fly + Guía LAN)** | 2026-12-04 |
 
 ## Pendiente global (Siguientes caminos concretos)
 - Plan maestro de rediseño visual y game feel completado (`Fases 1 a 4`).

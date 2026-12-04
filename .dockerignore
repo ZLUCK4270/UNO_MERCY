@@ -1,0 +1,11 @@
+target/
+**/target/
+apps/client/node_modules/
+apps/client/dist/
+.git/
+.github/
+docs/
+*.db
+*.db-shm
+*.db-wal
+*.log

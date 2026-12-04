@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::State;
@@ -15,11 +16,28 @@ use uuid::Uuid;
 use crate::protocol::{ClientMessage, ServerMessage};
 use crate::room::AppState;
 
-pub async fn health() -> Json<Value> {
-    Json(json!({
-        "status": "ok",
-        "service": "uno-mercy-server"
-    }))
+pub async fn health(State(state): State<Arc<AppState>>) -> impl IntoResponse {
+    match state.db.ping().await {
+        Ok(()) => (
+            StatusCode::OK,
+            Json(json!({
+                "status": "ok",
+                "service": "uno-mercy-server",
+                "db": "ok"
+            })),
+        ),
+        Err(err) => {
+            tracing::error!("health check db ping failed: {err}");
+            (
+                StatusCode::SERVICE_UNAVAILABLE,
+                Json(json!({
+                    "status": "degraded",
+                    "service": "uno-mercy-server",
+                    "db": "error"
+                })),
+            )
+        }
+    }
 }
 
 pub async fn list_games() -> Json<Vec<GameMeta>> {
@@ -34,20 +52,26 @@ pub async fn list_rooms(State(state): State<Arc<AppState>>) -> Json<Value> {
 pub async fn get_stats(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     match state.db.top_players(20).await {
         Ok(players) => (StatusCode::OK, Json(json!({ "players": players }))),
-        Err(err) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": err.to_string() })),
-        ),
+        Err(err) => {
+            tracing::error!("failed to query top_players: {err}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "internal database error" })),
+            )
+        }
     }
 }
 
 pub async fn get_recent_matches(State(state): State<Arc<AppState>>) -> impl IntoResponse {
     match state.db.recent_matches(20).await {
         Ok(matches) => (StatusCode::OK, Json(json!({ "matches": matches }))),
-        Err(err) => (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            Json(json!({ "error": err.to_string() })),
-        ),
+        Err(err) => {
+            tracing::error!("failed to query recent_matches: {err}");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(json!({ "error": "internal database error" })),
+            )
+        }
     }
 }
 
@@ -55,7 +79,9 @@ pub async fn ws_handler(
     ws: WebSocketUpgrade,
     State(state): State<Arc<AppState>>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| handle_ws_socket(socket, state))
+    ws.max_message_size(16 * 1024)
+        .max_frame_size(16 * 1024)
+        .on_upgrade(move |socket| handle_ws_socket(socket, state))
 }
 
 async fn handle_ws_socket(socket: WebSocket, state: Arc<AppState>) {
@@ -69,12 +95,26 @@ async fn handle_ws_socket(socket: WebSocket, state: Arc<AppState>) {
     });
 
     let writer = tokio::spawn(async move {
-        while let Some(msg) = rx.recv().await {
-            let Ok(text) = serde_json::to_string(&msg) else {
-                continue;
-            };
-            if ws_sender.send(Message::Text(text.into())).await.is_err() {
-                break;
+        let mut ping_interval = tokio::time::interval(Duration::from_secs(25));
+        ping_interval.tick().await;
+        loop {
+            tokio::select! {
+                maybe_msg = rx.recv() => {
+                    let Some(msg) = maybe_msg else {
+                        break;
+                    };
+                    let Ok(text) = serde_json::to_string(&msg) else {
+                        continue;
+                    };
+                    if ws_sender.send(Message::Text(text.into())).await.is_err() {
+                        break;
+                    }
+                }
+                _ = ping_interval.tick() => {
+                    if ws_sender.send(Message::Ping(Vec::new().into())).await.is_err() {
+                        break;
+                    }
+                }
             }
         }
     });

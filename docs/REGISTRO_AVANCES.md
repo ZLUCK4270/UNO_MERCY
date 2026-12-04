@@ -180,6 +180,29 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 
 ---
 
+### Avance #06 — Paso 3: Hardening del Servidor Online, Keepalive WebSocket y Deploy Gratuito (Render / Fly.io)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Preparar `crates/server` para producción en nube y red local móvil con SQLite WAL, `/health` conectado a DB, CORS configurable por entorno, apagado limpio, límites y *keepalive* en WebSockets, `Dockerfile` no-root y manifiestos gratuitos de Render y Fly.io.
+
+#### Documentación modular del apartado
+- [`docs/avances/06-hardening-y-deploy-servidor.md`](./avances/06-hardening-y-deploy-servidor.md)
+
+#### Archivos creados y modificados
+- `crates/server/src/db.rs`: `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000` y `Database::ping()`.
+- `crates/server/src/lib.rs` y `main.rs`: `build_router_with_cors`, lectura de `CORS_ORIGINS` y `shutdown_signal()` con `with_graceful_shutdown`.
+- `crates/server/src/routes.rs`: `/health` con verificación DB (`ok`/`degraded`), sanitización de errores en endpoints SQLite, límite de frame WebSocket `16 KiB` y ping de servidor cada `25s`.
+- `crates/server/Dockerfile`, `.dockerignore`, `render.yaml` y `fly.toml`: imagen `rust:1-bookworm` → `debian:bookworm-slim` con usuario `appuser`, `HEALTHCHECK` y guías de deploy en Render / Fly.io.
+- `apps/client/src/transport/WebSocketTransport.ts` y `src/__tests__/wsTransport.test.ts`: *keepalive* JSON cliente cada `25s` y tests de normalización `ws://`/`wss://`.
+- `crates/server/src/tests.rs`: aserción `db: "ok"` en `/health` y test `cors_restricted_origins_only_echoes_allowed_origin`.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **10 passed; 0 failed**).
+- `apps/client`: `npm run typecheck` OK (`0 errores`) · `npm test` (**5 archivos / 19 passed; 0 failed**) · `npm run build` OK (`vite build`, `exit 0`, 5.76s).
+
+---
+
 ## 3. Plantilla para Nuevos Avances (Copiar en cada PR / Commit)
 
 ```markdown
