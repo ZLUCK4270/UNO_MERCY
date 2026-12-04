@@ -46,14 +46,27 @@ jobs:
         working-directory: apps/client
         run: npm run tauri build
 
+      - name: Normalize Windows installer filenames
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist-windows | Out-Null
+          $exe = Get-ChildItem "apps/client/src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) {
+            Write-Error "No NSIS .exe installer found under target/release/bundle/nsis/"
+            exit 1
+          }
+          Copy-Item $exe.FullName -Destination "dist-windows/uno-mercy-windows-setup.exe" -Force
+          $msi = Get-ChildItem "apps/client/src-tauri/target/release/bundle/msi/*.msi" -ErrorAction SilentlyContinue | Select-Object -First 1
+          if ($msi) {
+            Copy-Item $msi.FullName -Destination "dist-windows/uno-mercy-windows-setup.msi" -Force
+          }
+
       - name: Upload Windows installers
         uses: actions/upload-artifact@v4
         with:
           name: windows-installers
           if-no-files-found: error
-          path: |
-            apps/client/src-tauri/target/release/bundle/nsis/*.exe
-            apps/client/src-tauri/target/release/bundle/msi/*.msi
+          path: dist-windows/*
 
   build-android:
     name: Build Android APK
@@ -168,6 +181,9 @@ jobs:
     needs: [build-windows, build-android]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download build artifacts
         uses: actions/download-artifact@v4
         with:
@@ -192,9 +208,10 @@ jobs:
           body: |
             Instaladores oficiales de **UNO Show 'Em No Mercy**:
 
-            - **PC (Windows):** descarga e instala el archivo `.exe` (NSIS) o `.msi`. Incluye modo Offline (motor Rust local) y Multijugador Online.
+            - **PC (Windows):** descarga `uno-mercy-windows-setup.exe` (o `uno-mercy-windows-setup.msi`). Incluye modo Offline (motor Rust local) y Multijugador Online.
             - **Android:** descarga e instala `uno-mercy-android-arm64.apk`. Incluye modo Offline (motor Rust local) y Multijugador Online.
-            - **iOS (iPhone / iPad) y Web:** abre el portal web en Safari/navegador y usa **Agregar a pantalla de inicio** (PWA) para jugar **Solo vs Bots** y **Multijugador Online**.
+            - **iOS (iPhone / iPad):** descarga `uno-mercy-ios.mobileconfig` (o abre el portal web en Safari → **Compartir → Agregar a pantalla de inicio**) para abrir UNO Mercy en pantalla completa con **Solo vs Bots** y **Multijugador Online**.
           files: |
             release-assets/windows-installers/*
             release-assets/android-apk/*
+            apps/client/public/uno-mercy-ios.mobileconfig

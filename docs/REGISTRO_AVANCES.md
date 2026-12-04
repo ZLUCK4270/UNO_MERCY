@@ -247,6 +247,28 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 
 ---
 
+### Avance #09 — Unificación de Descargas Directas (PC, Android APK, iOS `.mobileconfig` + PWA)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Unificar la experiencia de descarga directa e instalación sin fricciones para **PC (Windows `.exe`/`.msi`)**, **Android (`.apk`)**, **iOS (`.mobileconfig` + Safari PWA)** y **Web PWA**, con iconos reales, Service Worker y detección automática de plataforma y último Release en GitHub.
+
+#### Documentación modular del apartado
+- [`docs/avances/07-web-solo-bots-e-instaladores.md`](./avances/07-web-solo-bots-e-instaladores.md)
+
+#### Archivos creados y modificados
+- `apps/client/public/icons/icon-{180,192,512}.png`, `src-tauri/icons/icon.{png,ico}`, `public/manifest.webmanifest`, `index.html`, `public/sw.js`, `src/main.tsx` y `public/uno-mercy-ios.mobileconfig`: iconos propios, Service Worker PWA y perfil Apple Web Clip XML válido.
+- `crates/server/src/routes.rs` y `crates/server/src/tests.rs`: soporte MIME `application/x-apple-aspen-config` para `.mobileconfig` y cobertura en test HTTP.
+- `apps/client/src/utils/installers.ts`, `src/__tests__/installers.test.ts` y `src/views/GameHubView.tsx`: detección de dispositivo, consulta segura de GitHub Releases (`/releases/latest`) y panel unificado de 3 tarjetas (**PC**, **Android**, **iOS**) + botón PWA 1 clic.
+- `.github/workflows/release-installers.yml`: nombres canónicos (`uno-mercy-windows-setup.{exe,msi}`, `uno-mercy-android-arm64.apk`) y adjunto de `uno-mercy-ios.mobileconfig` en cada Release.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **11 passed; 0 failed**).
+- `apps/client`: `npm.cmd run typecheck` OK (`0 errores`) · `npm.cmd test` (**7 archivos / 25 passed; 0 failed**) · `npm.cmd run build` OK (`vite build`, `exit 0`, 6.12s).
+- Validación YAML/Plist: `YAML_AND_PLIST_OK UNO Show 'Em No Mercy`.
+
+---
+
 ## 3. Plantilla para Nuevos Avances (Copiar en cada PR / Commit)
 
 ```markdown

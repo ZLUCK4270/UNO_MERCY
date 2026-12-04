@@ -151,6 +151,7 @@ fn static_content_type(path: &Path) -> &'static str {
         "png" => "image/png",
         "ico" => "image/x-icon",
         "webmanifest" => "application/manifest+json; charset=utf-8",
+        "mobileconfig" => "application/x-apple-aspen-config",
         "json" => "application/json",
         "woff2" => "font/woff2",
         _ => "application/octet-stream",

@@ -24,13 +24,19 @@ import {
   fetchStats,
 } from "../transport/WebSocketTransport";
 import type { Card, MatchRecord, PlayerStat } from "../types/game";
+import {
+  IOS_PROFILE_URL,
+  RELEASES_PAGE_URL,
+  detectClientPlatform,
+  fetchLatestReleaseInfo,
+  type ClientPlatform,
+  type LatestReleaseInfo,
+} from "../utils/installers";
 
 interface BeforeInstallPromptEvent extends Event {
   prompt(): Promise<void>;
   userChoice: Promise<{ outcome: "accepted" | "dismissed"; platform: string }>;
 }
-
-const RELEASES_URL = "https://github.com/ZLUCK4270/UNO_MERCY/releases";
 
 interface GameHubViewProps {
   playerName: string;
@@ -75,8 +81,20 @@ export function GameHubView({
     useState<BeforeInstallPromptEvent | null>(null);
   const [pwaInstalled, setPwaInstalled] = useState(false);
   const [showIosGuide, setShowIosGuide] = useState(false);
+  const [platform] = useState<ClientPlatform>(() => detectClientPlatform());
+  const [releaseInfo, setReleaseInfo] = useState<LatestReleaseInfo | null>(null);
 
   const inTauri = isTauriRuntime();
+
+  useEffect(() => {
+    let active = true;
+    void fetchLatestReleaseInfo().then((info) => {
+      if (active) setReleaseInfo(info);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -240,87 +258,220 @@ export function GameHubView({
 
             {/* Install app hub: PC, Android & iOS */}
             <div className="arcade-panel rounded-3xl p-5 sm:p-6">
-              <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div>
                   <h3 className="font-display text-base font-black text-arcade-ink">
-                    Instalar App (PC, Android e iOS)
+                    Instalar en tu Dispositivo (PC, Android e iOS)
                   </h3>
                   <p className="mt-0.5 text-xs text-arcade-inkMuted">
-                    Juega ahora mismo desde la web (Solo vs Bots y Multijugador Online) o instala la app para jugar también Offline.
+                    Juega ahora mismo desde la web (Solo vs Bots y Multijugador Online) o instala la app en tu equipo.
                   </p>
                 </div>
-                {(inTauri || pwaInstalled) && (
-                  <span className="inline-flex items-center gap-1.5 rounded-lg border border-uno-green/60 bg-[#10261A] px-2.5 py-1 text-[11px] font-extrabold text-uno-green">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    {inTauri ? "App Nativa Activa" : "App Instalada"}
-                  </span>
-                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {(inTauri || pwaInstalled) && (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-uno-green/60 bg-[#10261A] px-2.5 py-1 text-[11px] font-extrabold text-uno-green">
+                      <CheckCircle2 className="h-3.5 w-3.5" />
+                      {inTauri ? "App Nativa Activa" : "App Instalada"}
+                    </span>
+                  )}
+
+                  {releaseInfo?.status === "ready" && releaseInfo.tagName ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-uno-blue/60 bg-[#102235] px-2.5 py-1 text-[11px] font-extrabold text-uno-blue">
+                      {releaseInfo.tagName} disponible
+                    </span>
+                  ) : releaseInfo?.status === "empty" ? (
+                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-uno-yellow/50 bg-[#252010] px-2.5 py-1 text-[11px] font-extrabold text-uno-yellow">
+                      Sin release publicada aún
+                    </span>
+                  ) : null}
+
+                  {installPrompt && (
+                    <button
+                      type="button"
+                      onClick={() => void handleInstallPwa()}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-uno-yellow px-3 py-1.5 font-display text-xs font-black uppercase tracking-wide text-[#090D11] shadow-[0_3px_0_#A67C00] transition hover:brightness-105 active:translate-y-[1px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Instalar App Web (PWA)
+                    </button>
+                  )}
+                </div>
               </div>
 
-              <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <div className="mt-4 grid gap-3 md:grid-cols-3">
                 {/* PC (Windows) */}
-                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-arcade-bevel bg-arcade-panelInset p-4">
+                <div
+                  className={[
+                    "flex flex-col justify-between gap-3 rounded-2xl border bg-arcade-panelInset p-4",
+                    platform === "windows"
+                      ? "border-uno-blue/70"
+                      : "border-arcade-bevel",
+                  ].join(" ")}
+                >
                   <div className="flex items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-uno-blue/60 bg-[#102235] text-uno-blue">
                       <Monitor className="h-5 w-5" />
                     </div>
-                    <div className="min-w-0">
-                      <h4 className="font-display text-sm font-black text-arcade-ink">
-                        PC (Windows)
-                      </h4>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h4 className="font-display text-sm font-black text-arcade-ink">
+                          PC (Windows)
+                        </h4>
+                        {platform === "windows" && (
+                          <span className="rounded bg-[#102235] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-uno-blue">
+                            Tu dispositivo
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-0.5 text-xs leading-relaxed text-arcade-inkMuted">
-                        Instalador nativo Tauri (.exe / .msi) con motor Rust Offline y modo Online.
+                        Instalador nativo Tauri (.exe / .msi) con motor Rust Offline y Online.
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
-                    <a
-                      href={RELEASES_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-uno-blue px-3.5 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_3px_0_#0D3E73] transition hover:brightness-110 active:translate-y-[1px]"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      Descargar PC
-                      <ExternalLink className="h-3 w-3 opacity-80" />
-                    </a>
-                    {installPrompt && (
-                      <button
-                        type="button"
-                        onClick={() => void handleInstallPwa()}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-uno-yellow bg-[#252010] px-3 py-2.5 font-display text-xs font-black uppercase text-uno-yellow transition hover:brightness-110"
+
+                  {releaseInfo?.windowsExe ? (
+                    <div className="flex flex-wrap gap-2">
+                      <a
+                        href={releaseInfo.windowsExe.url}
+                        download={releaseInfo.windowsExe.fileName}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-uno-blue px-3 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_3px_0_#0D3E73] transition hover:brightness-110 active:translate-y-[1px]"
                       >
-                        Instalar Web (PWA)
-                      </button>
-                    )}
-                  </div>
+                        <Download className="h-3.5 w-3.5" />
+                        Descargar .exe
+                        {releaseInfo.windowsExe.sizeLabel && (
+                          <span className="num-tabular text-[10px] opacity-85">
+                            ({releaseInfo.windowsExe.sizeLabel})
+                          </span>
+                        )}
+                      </a>
+                      {releaseInfo.windowsMsi && (
+                        <a
+                          href={releaseInfo.windowsMsi.url}
+                          download={releaseInfo.windowsMsi.fileName}
+                          className="inline-flex items-center justify-center gap-1 rounded-xl border border-arcade-bevel bg-arcade-panel px-2.5 py-2.5 font-display text-[11px] font-black uppercase text-arcade-ink transition hover:border-arcade-bevelStrong"
+                        >
+                          .msi
+                        </a>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-[11px] font-semibold text-arcade-inkMuted">
+                        Instalador .exe pendiente de publicar en Releases.
+                      </p>
+                      <a
+                        href={releaseInfo?.releasePageUrl ?? RELEASES_PAGE_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-uno-blue/60 bg-[#102235] px-3 py-2 font-display text-xs font-black uppercase tracking-wide text-arcade-ink transition hover:brightness-110"
+                      >
+                        Abrir Releases
+                        <ExternalLink className="h-3 w-3 opacity-80" />
+                      </a>
+                    </div>
+                  )}
                 </div>
 
-                {/* Android & iOS */}
-                <div className="flex flex-col justify-between gap-3 rounded-2xl border border-arcade-bevel bg-arcade-panelInset p-4">
+                {/* Android */}
+                <div
+                  className={[
+                    "flex flex-col justify-between gap-3 rounded-2xl border bg-arcade-panelInset p-4",
+                    platform === "android"
+                      ? "border-uno-green/70"
+                      : "border-arcade-bevel",
+                  ].join(" ")}
+                >
                   <div className="flex items-start gap-3">
                     <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-uno-green/60 bg-[#10261A] text-uno-green">
                       <Smartphone className="h-5 w-5" />
                     </div>
-                    <div className="min-w-0">
-                      <h4 className="font-display text-sm font-black text-arcade-ink">
-                        Android e iOS
-                      </h4>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h4 className="font-display text-sm font-black text-arcade-ink">
+                          Android
+                        </h4>
+                        {platform === "android" && (
+                          <span className="rounded bg-[#10261A] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-uno-green">
+                            Tu dispositivo
+                          </span>
+                        )}
+                      </div>
                       <p className="mt-0.5 text-xs leading-relaxed text-arcade-inkMuted">
-                        Descarga el APK para Android (Offline + Online) o agrega la app web en iPhone/iPad.
+                        Instalador directo APK con motor Rust Offline y Multijugador Online.
                       </p>
                     </div>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+
+                  {releaseInfo?.androidApk ? (
                     <a
-                      href={RELEASES_URL}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-uno-green px-3.5 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_3px_0_#125E32] transition hover:brightness-110 active:translate-y-[1px]"
+                      href={releaseInfo.androidApk.url}
+                      download={releaseInfo.androidApk.fileName}
+                      className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-uno-green px-3 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_3px_0_#125E32] transition hover:brightness-110 active:translate-y-[1px]"
                     >
                       <Download className="h-3.5 w-3.5" />
-                      Android (APK)
-                      <ExternalLink className="h-3 w-3 opacity-80" />
+                      Descargar .apk
+                      {releaseInfo.androidApk.sizeLabel && (
+                        <span className="num-tabular text-[10px] opacity-85">
+                          ({releaseInfo.androidApk.sizeLabel})
+                        </span>
+                      )}
+                    </a>
+                  ) : (
+                    <div className="flex flex-col gap-2">
+                      <p className="text-[11px] font-semibold text-arcade-inkMuted">
+                        APK pendiente de publicar en Releases.
+                      </p>
+                      <a
+                        href={releaseInfo?.releasePageUrl ?? RELEASES_PAGE_URL}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-uno-green/60 bg-[#10261A] px-3 py-2 font-display text-xs font-black uppercase tracking-wide text-arcade-ink transition hover:brightness-110"
+                      >
+                        Abrir Releases
+                        <ExternalLink className="h-3 w-3 opacity-80" />
+                      </a>
+                    </div>
+                  )}
+                </div>
+
+                {/* iOS (iPhone / iPad) */}
+                <div
+                  className={[
+                    "flex flex-col justify-between gap-3 rounded-2xl border bg-arcade-panelInset p-4",
+                    platform === "ios"
+                      ? "border-uno-yellow/70"
+                      : "border-arcade-bevel",
+                  ].join(" ")}
+                >
+                  <div className="flex items-start gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-uno-yellow/60 bg-[#252010] text-uno-yellow">
+                      <Globe className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h4 className="font-display text-sm font-black text-arcade-ink">
+                          iOS (iPhone / iPad)
+                        </h4>
+                        {platform === "ios" && (
+                          <span className="rounded bg-[#252010] px-1.5 py-0.5 text-[10px] font-extrabold uppercase text-uno-yellow">
+                            Tu dispositivo
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-0.5 text-xs leading-relaxed text-arcade-inkMuted">
+                        Instalador directo Web Clip (.mobileconfig) en pantalla completa para Safari.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap gap-2">
+                    <a
+                      href={releaseInfo?.iosProfileUrl ?? IOS_PROFILE_URL}
+                      className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-uno-yellow px-3 py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#090D11] shadow-[0_3px_0_#A67C00] transition hover:brightness-105 active:translate-y-[1px]"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Descargar Perfil iOS
                     </a>
                     <button
                       type="button"
@@ -328,7 +479,7 @@ export function GameHubView({
                       className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-arcade-bevel bg-arcade-panel px-3 py-2.5 font-display text-xs font-black uppercase text-arcade-ink transition hover:border-arcade-bevelStrong"
                     >
                       <Share2 className="h-3.5 w-3.5 text-uno-yellow" />
-                      iOS
+                      Guía Safari
                     </button>
                   </div>
                 </div>
@@ -337,12 +488,18 @@ export function GameHubView({
               {showIosGuide && (
                 <div className="mt-3 rounded-2xl border border-uno-yellow/60 bg-[#252010] px-4 py-3 text-xs text-arcade-ink">
                   <p className="font-display font-black uppercase tracking-wide text-uno-yellow">
-                    Instalar en iPhone / iPad (Safari)
+                    Opciones de instalación en iPhone / iPad
+                  </p>
+                  <p className="mt-1.5 leading-relaxed text-arcade-inkMuted">
+                    <strong className="text-arcade-ink">Con perfil (.mobileconfig):</strong> toca{" "}
+                    <strong className="text-arcade-ink">Descargar Perfil iOS</strong> → pulsa{" "}
+                    <strong className="text-arcade-ink">Permitir</strong> → abre{" "}
+                    <strong className="text-arcade-ink">Ajustes → Perfil descargado → Instalar</strong>.
                   </p>
                   <p className="mt-1 leading-relaxed text-arcade-inkMuted">
-                    1. Abre esta URL en <strong className="text-arcade-ink">Safari</strong> · 2. Toca el botón{" "}
-                    <strong className="text-arcade-ink">Compartir</strong> · 3. Elige{" "}
-                    <strong className="text-arcade-ink">Agregar a pantalla de inicio</strong> para abrir UNO Mercy en pantalla completa (con Solo vs Bots y Multijugador Online).
+                    <strong className="text-arcade-ink">Directo en Safari (PWA):</strong> abre esta URL en Safari → toca{" "}
+                    <strong className="text-arcade-ink">Compartir</strong> → elige{" "}
+                    <strong className="text-arcade-ink">Agregar a pantalla de inicio</strong> (sin pasar por Ajustes).
                   </p>
                 </div>
               )}

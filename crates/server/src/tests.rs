@@ -906,6 +906,11 @@ async fn static_dir_serves_web_client_and_blocks_traversal() {
     )
     .unwrap();
     std::fs::write(assets_dir.join("app.js"), "console.log('uno');").unwrap();
+    std::fs::write(
+        dir.join("uno-mercy-ios.mobileconfig"),
+        "<plist><dict></dict></plist>",
+    )
+    .unwrap();
 
     let state = setup_test_state().await;
     let app = build_router_with_options(state, None, Some(dir.clone()));
@@ -939,6 +944,25 @@ async fn static_dir_serves_web_client_and_blocks_traversal() {
     assert_eq!(
         js_resp.headers().get(header::CONTENT_TYPE).unwrap(),
         "text/javascript; charset=utf-8"
+    );
+
+    let mobileconfig_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/uno-mercy-ios.mobileconfig")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(mobileconfig_resp.status(), StatusCode::OK);
+    assert_eq!(
+        mobileconfig_resp
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .unwrap(),
+        "application/x-apple-aspen-config"
     );
 
     let health_resp = app
