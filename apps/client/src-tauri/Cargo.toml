@@ -1,8 +1,10 @@
+[workspace]
+
 [package]
 name = "uno-mercy-client"
-version.workspace = true
-edition.workspace = true
-license.workspace = true
+version = "0.1.0"
+edition = "2021"
+license = "MIT OR Apache-2.0"
 
 [lib]
 name = "uno_mercy_client_lib"
@@ -15,6 +17,6 @@ tauri-build = { version = "2", features = [] }
 engine-core = { path = "../../../crates/engine-core" }
 game-uno-nomercy = { path = "../../../crates/game-uno-nomercy" }
 tauri = { version = "2", features = [] }
-serde.workspace = true
-serde_json.workspace = true
-rand.workspace = true
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rand = "0.8"
