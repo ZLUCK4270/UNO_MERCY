@@ -226,6 +226,27 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 
 ---
 
+### Avance #08 — Juego Web Solo vs Bots y Workflow de Instaladores (PC / Android)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Permitir jugar **Solo vs Bots (1–5 bots, 4 dificultades)** directamente desde el navegador web / PWA sin requerir Tauri, limpiar los avisos técnicos de la UI y automatizar la generación de instaladores **Windows (`.exe`/`.msi`)** y **Android (`.apk`)** en GitHub Releases.
+
+#### Documentación modular del apartado
+- [`docs/avances/07-web-solo-bots-e-instaladores.md`](./avances/07-web-solo-bots-e-instaladores.md)
+
+#### Archivos creados y modificados
+- `apps/client/src/transport/soloMatchFlow.ts` y `src/__tests__/soloMatchFlow.test.ts`: helpers puros para distinguir runtime nativo vs web, armar sala privada con bots acotados `[1..5]` y secuencia `fill_with_bots` + `start_game`.
+- `apps/client/src/App.tsx`: flujo automático en web `create_room` → `fill_with_bots` → `start_game` → `table` con *timeout* de seguridad (`15s`) y retorno limpio al Hub al salir.
+- `apps/client/src/views/OfflineSetupView.tsx` y `GameHubView.tsx`: eliminación del aviso `npm run tauri dev` y textos claros para jugar en web/PWA o mediante instaladores nativos.
+- `.github/workflows/release-installers.yml`: pipeline en GitHub Actions para compilar instaladores Windows Tauri, compilar/alinear/firmar APK Android (`aarch64`) y publicarlos en GitHub Releases.
+
+#### Evidencia de Tests Ejecutados
+- `apps/client`: `npm.cmd run typecheck` OK (`0 errores`) · `npm.cmd test` (**6 archivos / 22 passed; 0 failed**) · `npm.cmd run build` OK (`vite build`, `exit 0`, 4.86s).
+- `.github/workflows/release-installers.yml`: validación YAML con Python (`YAML OK`).
+
+---
+
 ## 3. Plantilla para Nuevos Avances (Copiar en cada PR / Commit)
 
 ```markdown

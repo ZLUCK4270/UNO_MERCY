@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Bot, Play, ShieldAlert } from "lucide-react";
+import { ArrowLeft, Bot, Globe, Play } from "lucide-react";
 import { isTauriRuntime } from "../transport/GameTransport";
 import type { BotDifficulty } from "../types/game";
 
@@ -82,23 +82,30 @@ export function OfflineSetupView({
             </div>
             <div>
               <h2 className="font-display text-xl font-black text-arcade-ink">
-                Modo Offline — Contra Bots Locales
+                {inTauri
+                  ? "Modo Offline — Contra Bots Locales"
+                  : "Jugar Contra Bots"}
               </h2>
               <p className="text-xs text-arcade-inkMuted">
-                Jugador: <strong className="text-arcade-ink">{playerName || "Jugador"}</strong> · Motor Rust local sin internet
+                Jugador:{" "}
+                <strong className="text-arcade-ink">
+                  {playerName || "Jugador"}
+                </strong>{" "}
+                ·{" "}
+                {inTauri
+                  ? "Motor Rust local sin internet"
+                  : "Sala privada instantánea en servidor"}
               </p>
             </div>
           </div>
 
           {!inTauri && (
-            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-uno-yellow bg-[#251E09] p-3.5 text-xs text-arcade-ink">
-              <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-uno-yellow" />
+            <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-arcade-bevel bg-arcade-panelInset p-3.5 text-xs text-arcade-inkMuted">
+              <Globe className="mt-0.5 h-4 w-4 shrink-0 text-uno-green" />
               <div>
-                Estás viendo el frontend en navegador web. Para ejecutar partidas Offline en Rust usa{" "}
-                <code className="rounded bg-arcade-panelInset px-1.5 py-0.5 font-mono">
-                  npm run tauri dev
-                </code>{" "}
-                (o entra al <strong>Modo Online</strong> para jugar desde el navegador).
+                Estás jugando desde la web: tu partida contra bots corre al
+                instante en una sala privada del servidor. Si instalas la app de
+                PC o Android, también podrás jugar 100% sin conexión.
               </div>
             </div>
           )}
@@ -173,7 +180,11 @@ export function OfflineSetupView({
             className="mt-6 flex w-full items-center justify-center gap-2 rounded-2xl bg-uno-green py-4 font-display text-sm font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_4px_0_#125E32] transition hover:brightness-110 active:translate-y-[2px] disabled:opacity-60"
           >
             <Play className="h-5 w-5" />
-            {starting ? "Iniciando motor Rust..." : "¡Repartir Cartas!"}
+            {starting
+              ? inTauri
+                ? "Iniciando motor Rust..."
+                : "Preparando mesa contra bots..."
+              : "¡Repartir Cartas!"}
           </button>
         </div>
       </div>

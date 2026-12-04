@@ -10,8 +10,9 @@
 | **Jugadores y Bots IA** | [04-jugadores-y-bots-ia.md](./04-jugadores-y-bots-ia.md) | **Listo (4 niveles incl. Despiadado)** | 2026-12-04 |
 | **Animaciones y Game Feel ("Juice")** | [05-animaciones-y-game-feel.md](./05-animaciones-y-game-feel.md) | **Listo (Fase 4 completada)** | 2026-12-04 |
 | **Servidor Online, Hardening y Deploy** | [06-hardening-y-deploy-servidor.md](./06-hardening-y-deploy-servidor.md) | **Listo (Hardening + Render/Fly + Guía LAN)** | 2026-12-04 |
+| **Web Solo vs Bots e Instaladores** | [07-web-solo-bots-e-instaladores.md](./07-web-solo-bots-e-instaladores.md) | **Listo (Web Solo Bots + CI PC/Android + iOS PWA)** | 2026-12-04 |
 
 ## Pendiente global (Siguientes caminos concretos)
 - Plan maestro de rediseño visual y game feel completado (`Fases 1 a 4`).
-- Próximas rutas opcionales: prueba en vivo PC ↔ Android, preparación de PR/CI/íconos Tauri, hardening y deploy en Render/Fly.io, o expansión multi-juego en `DynBoardGame` (Dominó/Ludo).
+- Próximas rutas opcionales: ejecutar `Release Installers` en GitHub Actions (`v0.1.0`), probar en vivo PC ↔ Android / Render, o expandir el Game Hub multi-juego sobre `DynBoardGame` (Dominó/Ludo).
 - Registro cronológico general: [REGISTRO_AVANCES.md](../REGISTRO_AVANCES.md).

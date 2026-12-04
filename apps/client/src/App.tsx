@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import type { FeedItem } from "./components/EventFeed";
 import { RulesModal } from "./components/RulesModal";
+import { isTauriRuntime } from "./transport/GameTransport";
+import {
+  buildWebSoloCreateRoomMessage,
+  buildWebSoloStartSequence,
+  getSoloRuntimeMode,
+} from "./transport/soloMatchFlow";
 import { TauriOfflineTransport } from "./transport/TauriOfflineTransport";
 import {
   WebSocketTransport,
@@ -75,6 +81,16 @@ export default function App() {
 
   const offlineRef = useRef<TauriOfflineTransport | null>(null);
   const wsRef = useRef<WebSocketTransport | null>(null);
+  const pendingWebBotMatchRef = useRef<{
+    difficulty: BotDifficulty;
+    roomCreated: boolean;
+    finish: () => void;
+  } | null>(null);
+  const isWebSoloMatchRef = useRef(false);
+  const clearPendingWebBotMatch = () => {
+    pendingWebBotMatchRef.current?.finish();
+    pendingWebBotMatchRef.current = null;
+  };
   const viewRef = useRef<UnoPlayerView | null>(null);
   const roomRef = useRef<RoomSummary | null>(null);
   const discardHistoryRef = useRef<{ card: Card; seq: number }[]>([]);
@@ -125,7 +141,7 @@ export default function App() {
       case "connected":
         setError(null);
         break;
-      case "room_created":
+      case "room_created": {
         roomRef.current = msg.room;
         setRoom(msg.room);
         setMyPlayerId(msg.your_player_id);
@@ -140,7 +156,15 @@ export default function App() {
           saveReconnectSession(nextSession);
           setSavedSession(nextSession);
         }
+        const pending = pendingWebBotMatchRef.current;
+        if (pending && !pending.roomCreated) {
+          pending.roomCreated = true;
+          for (const step of buildWebSoloStartSequence(pending.difficulty)) {
+            wsRef.current?.sendMessage(step);
+          }
+        }
         break;
+      }
       case "room_joined":
         roomRef.current = msg.room;
         setRoom(msg.room);
@@ -173,14 +197,19 @@ export default function App() {
           setDiscardHistory([]);
           setMercyAlert(null);
           setWinnerBanner(null);
-          screenRef.current = "online-lobby";
-          setScreen("online-lobby");
+          const nextScreen: Screen = isWebSoloMatchRef.current
+            ? "hub"
+            : "online-lobby";
+          isWebSoloMatchRef.current = false;
+          screenRef.current = nextScreen;
+          setScreen(nextScreen);
         }
         break;
       case "public_rooms":
         setPublicRooms(msg.rooms);
         break;
       case "game_started":
+        clearPendingWebBotMatch();
         setError(null);
         setWinnerBanner(null);
         setFeed([]);
@@ -193,6 +222,7 @@ export default function App() {
         setScreen("table");
         break;
       case "game_state":
+        clearPendingWebBotMatch();
         viewRef.current = msg.view;
         setView(msg.view);
         setValidActions(msg.valid_actions);
@@ -253,6 +283,10 @@ export default function App() {
         });
         break;
       case "error":
+        clearPendingWebBotMatch();
+        if (screenRef.current !== "table") {
+          isWebSoloMatchRef.current = false;
+        }
         setError(msg.message);
         if (
           msg.code === "room_not_found" ||
@@ -290,22 +324,69 @@ export default function App() {
     botCount: number,
     difficulty: BotDifficulty
   ) => {
+    clearPendingWebBotMatch();
     offlineRef.current?.disconnect();
     resetMatchState();
-    setMode("offline");
     setLastOfflineConfig({ botCount, difficulty });
 
-    const transport = new TauriOfflineTransport();
-    offlineRef.current = transport;
-    transport.subscribe(handleServerMessage);
+    if (getSoloRuntimeMode(isTauriRuntime()) === "tauri-offline") {
+      isWebSoloMatchRef.current = false;
+      modeRef.current = "offline";
+      setMode("offline");
+
+      const transport = new TauriOfflineTransport();
+      offlineRef.current = transport;
+      transport.subscribe(handleServerMessage);
+
+      try {
+        await transport.startMatch(
+          playerName.trim() || "Jugador",
+          botCount,
+          difficulty
+        );
+      } catch (err) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+      return;
+    }
+
+    isWebSoloMatchRef.current = true;
+    modeRef.current = "online";
+    setMode("online");
+    wsRef.current?.disconnect();
+
+    const ws = new WebSocketTransport();
+    wsRef.current = ws;
+    ws.subscribe(handleServerMessage);
+    ws.subscribeConnection(setWsConnected);
 
     try {
-      await transport.startMatch(
-        playerName.trim() || "Jugador",
-        botCount,
-        difficulty
-      );
+      await ws.connect(serverUrlRef.current);
+      await new Promise<void>((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timer);
+          resolve();
+        };
+        const timer = window.setTimeout(() => {
+          if (pendingWebBotMatchRef.current?.finish === finish) {
+            pendingWebBotMatchRef.current = null;
+          }
+          finish();
+        }, 15_000);
+
+        pendingWebBotMatchRef.current = {
+          difficulty,
+          roomCreated: false,
+          finish,
+        };
+        ws.sendMessage(buildWebSoloCreateRoomMessage(playerName, botCount));
+      });
     } catch (err) {
+      clearPendingWebBotMatch();
+      isWebSoloMatchRef.current = false;
       setError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -354,8 +435,12 @@ export default function App() {
   };
 
   const enterOnlineLobby = () => {
+    clearPendingWebBotMatch();
+    isWebSoloMatchRef.current = false;
+    modeRef.current = "online";
     setMode("online");
     setError(null);
+    screenRef.current = "online-lobby";
     setScreen("online-lobby");
     if (!wsConnected) {
       void connectOnline();
@@ -389,6 +474,21 @@ export default function App() {
     if (mode === "offline") {
       offlineRef.current?.disconnect();
       resetMatchState();
+      screenRef.current = "hub";
+      setScreen("hub");
+    } else if (isWebSoloMatchRef.current) {
+      wsRef.current?.sendMessage({ type: "leave_room" });
+      wsRef.current?.disconnect();
+      wsRef.current = null;
+      setWsConnected(false);
+      roomRef.current = null;
+      setRoom(null);
+      setMyPlayerId(null);
+      clearSavedReconnect();
+      resetMatchState();
+      clearPendingWebBotMatch();
+      isWebSoloMatchRef.current = false;
+      screenRef.current = "hub";
       setScreen("hub");
     } else {
       wsRef.current?.sendMessage({ type: "leave_room" });
@@ -397,6 +497,7 @@ export default function App() {
       setMyPlayerId(null);
       clearSavedReconnect();
       resetMatchState();
+      screenRef.current = "online-lobby";
       setScreen("online-lobby");
       wsRef.current?.sendMessage({ type: "list_public_rooms" });
     }
@@ -428,7 +529,10 @@ export default function App() {
         <OfflineSetupView
           playerName={playerName}
           onBack={() => {
+            clearPendingWebBotMatch();
+            isWebSoloMatchRef.current = false;
             setError(null);
+            screenRef.current = "hub";
             setScreen("hub");
           }}
           onStartMatch={startOfflineMatch}

@@ -144,7 +144,7 @@ export function GameHubView({
               UNO Show &apos;Em No Mercy
             </h1>
             <p className="text-xs text-arcade-inkMuted sm:text-sm">
-              Juega offline contra IA local en Rust o compite online en tiempo real (2 a 6 jugadores).
+              Juega al instante en la web o instala la app en PC, Android e iOS (2 a 6 jugadores).
             </p>
           </div>
 
@@ -224,7 +224,7 @@ export function GameHubView({
                   className="flex items-center justify-center gap-2.5 rounded-2xl bg-uno-green px-5 py-4 font-display text-sm font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_4px_0_#125E32] transition hover:brightness-110 active:translate-y-[2px]"
                 >
                   <Bot className="h-5 w-5" />
-                  Jugar Offline vs Bots
+                  {inTauri ? "Jugar Offline vs Bots" : "Jugar vs Bots (Solo)"}
                 </button>
 
                 <button
@@ -243,10 +243,10 @@ export function GameHubView({
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h3 className="font-display text-base font-black text-arcade-ink">
-                    Instalar App (Offline + Online)
+                    Instalar App (PC, Android e iOS)
                   </h3>
                   <p className="mt-0.5 text-xs text-arcade-inkMuted">
-                    Juega desde aquí en la web o instala la app nativa para jugar también Offline contra bots.
+                    Juega ahora mismo desde la web (Solo vs Bots y Multijugador Online) o instala la app para jugar también Offline.
                   </p>
                 </div>
                 {(inTauri || pwaInstalled) && (
@@ -342,7 +342,7 @@ export function GameHubView({
                   <p className="mt-1 leading-relaxed text-arcade-inkMuted">
                     1. Abre esta URL en <strong className="text-arcade-ink">Safari</strong> · 2. Toca el botón{" "}
                     <strong className="text-arcade-ink">Compartir</strong> · 3. Elige{" "}
-                    <strong className="text-arcade-ink">Agregar a pantalla de inicio</strong> para abrir UNO Mercy en pantalla completa.
+                    <strong className="text-arcade-ink">Agregar a pantalla de inicio</strong> para abrir UNO Mercy en pantalla completa (con Solo vs Bots y Multijugador Online).
                   </p>
                 </div>
               )}
