@@ -269,6 +269,24 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 
 ---
 
+### Avance #10 — Enlaces Directos Siempre Activos (Windows/Android) e iOS como Próximamente
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Garantizar que los botones de **PC (Windows `.exe`/`.msi`)** y **Android (`.apk`)** descarguen siempre el archivo instalador directamente (sin redirigir a GitHub Releases ni verse afectados por el *rate limit* `403` de la API de GitHub), y marcar **iOS** como **Próximamente**.
+
+#### Documentación modular del apartado
+- [`docs/avances/07-web-solo-bots-e-instaladores.md`](./avances/07-web-solo-bots-e-instaladores.md)
+
+#### Archivos modificados
+- `apps/client/src/utils/installers.ts` y `src/__tests__/installers.test.ts`: enlaces directos por defecto hacia `releases/latest/download/uno-mercy-{windows-setup.exe,windows-setup.msi,android-arm64.apk}` y respaldo seguro ante errores `403`/`404`/red.
+- `apps/client/src/views/GameHubView.tsx`: eliminación de enlaces a la página HTML de GitHub Releases; botones de descarga directa siempre activos para Windows y Android, y tarjeta **iOS (iPhone / iPad)** en estado **Próximamente**.
+
+#### Evidencia de Tests Ejecutados
+- `apps/client`: `npm.cmd run typecheck` OK (`0 errores`) · `npm.cmd test` (**7 archivos / 26 passed; 0 failed**) · `npm.cmd run build` OK (`vite build`, `exit 0`, 6.14s).
+
+---
+
 ## 3. Plantilla para Nuevos Avances (Copiar en cada PR / Commit)
 
 ```markdown

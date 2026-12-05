@@ -1,7 +1,11 @@
 export const GITHUB_REPO = "ZLUCK4270/UNO_MERCY";
 export const RELEASES_PAGE_URL = `https://github.com/${GITHUB_REPO}/releases`;
 export const LATEST_RELEASE_API_URL = `https://api.github.com/repos/${GITHUB_REPO}/releases/latest`;
-export const IOS_PROFILE_URL = "/uno-mercy-ios.mobileconfig";
+export const DIRECT_DOWNLOAD_BASE_URL = `https://github.com/${GITHUB_REPO}/releases/latest/download`;
+
+export const WINDOWS_EXE_FILE_NAME = "uno-mercy-windows-setup.exe";
+export const WINDOWS_MSI_FILE_NAME = "uno-mercy-windows-setup.msi";
+export const ANDROID_APK_FILE_NAME = "uno-mercy-android-arm64.apk";
 
 export type ClientPlatform = "windows" | "android" | "ios" | "other";
 
@@ -12,28 +16,32 @@ export interface ReleaseAssetLink {
 }
 
 export interface LatestReleaseInfo {
-  status: "ready" | "empty" | "error";
+  status: "ready" | "fallback";
   tagName: string | null;
-  releasePageUrl: string;
-  windowsExe: ReleaseAssetLink | null;
-  windowsMsi: ReleaseAssetLink | null;
-  androidApk: ReleaseAssetLink | null;
-  iosProfileUrl: string;
+  windowsExe: ReleaseAssetLink;
+  windowsMsi: ReleaseAssetLink;
+  androidApk: ReleaseAssetLink;
 }
 
-function emptyReleaseInfo(
-  status: "empty" | "error",
-  tagName: string | null = null,
-  releasePageUrl: string = RELEASES_PAGE_URL
-): LatestReleaseInfo {
+export function getDefaultDirectInstallers(): LatestReleaseInfo {
   return {
-    status,
-    tagName,
-    releasePageUrl,
-    windowsExe: null,
-    windowsMsi: null,
-    androidApk: null,
-    iosProfileUrl: IOS_PROFILE_URL,
+    status: "fallback",
+    tagName: null,
+    windowsExe: {
+      url: `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_EXE_FILE_NAME}`,
+      fileName: WINDOWS_EXE_FILE_NAME,
+      sizeLabel: null,
+    },
+    windowsMsi: {
+      url: `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_MSI_FILE_NAME}`,
+      fileName: WINDOWS_MSI_FILE_NAME,
+      sizeLabel: null,
+    },
+    androidApk: {
+      url: `${DIRECT_DOWNLOAD_BASE_URL}/${ANDROID_APK_FILE_NAME}`,
+      fileName: ANDROID_APK_FILE_NAME,
+      sizeLabel: null,
+    },
   };
 }
 
@@ -70,11 +78,13 @@ export function formatFileSizeMb(bytes: number): string | null {
 }
 
 /**
- * Parses a GitHub `/releases/latest` JSON payload into normalized direct-download links.
+ * Enriches canonical direct-download installer links with exact asset sizes
+ * and tag name from a GitHub `/releases/latest` JSON payload when available.
  */
 export function parseGitHubReleasePayload(payload: unknown): LatestReleaseInfo {
+  const defaults = getDefaultDirectInstallers();
   if (!payload || typeof payload !== "object") {
-    return emptyReleaseInfo("error");
+    return defaults;
   }
 
   const record = payload as Record<string, unknown>;
@@ -82,10 +92,6 @@ export function parseGitHubReleasePayload(payload: unknown): LatestReleaseInfo {
     typeof record.tag_name === "string" && record.tag_name.trim()
       ? record.tag_name.trim()
       : null;
-  const releasePageUrl =
-    typeof record.html_url === "string" && record.html_url.trim()
-      ? record.html_url.trim()
-      : RELEASES_PAGE_URL;
 
   const rawAssets = Array.isArray(record.assets) ? record.assets : [];
 
@@ -116,21 +122,20 @@ export function parseGitHubReleasePayload(payload: unknown): LatestReleaseInfo {
     }
   }
 
-  const hasInstallers = Boolean(windowsExe || windowsMsi || androidApk);
+  const hasEnrichedAsset = Boolean(windowsExe || windowsMsi || androidApk);
   return {
-    status: hasInstallers ? "ready" : "empty",
+    status: hasEnrichedAsset ? "ready" : "fallback",
     tagName,
-    releasePageUrl,
-    windowsExe,
-    windowsMsi,
-    androidApk,
-    iosProfileUrl: IOS_PROFILE_URL,
+    windowsExe: windowsExe ?? defaults.windowsExe,
+    windowsMsi: windowsMsi ?? defaults.windowsMsi,
+    androidApk: androidApk ?? defaults.androidApk,
   };
 }
 
 /**
- * Fetches latest GitHub Release metadata with a 6s timeout and safe fallback
- * when no release has been published yet (HTTP 404) or offline.
+ * Fetches latest GitHub Release metadata with a 6s timeout to enrich sizes
+ * and tag version, always returning valid direct-download URLs on any error
+ * (including HTTP 403 rate limits or HTTP 404).
  */
 export async function fetchLatestReleaseInfo(
   fetchFn: typeof fetch = fetch
@@ -143,16 +148,13 @@ export async function fetchLatestReleaseInfo(
       headers: { Accept: "application/vnd.github+json" },
       signal: controller.signal,
     });
-    if (resp.status === 404) {
-      return emptyReleaseInfo("empty");
-    }
     if (!resp.ok) {
-      return emptyReleaseInfo("error");
+      return getDefaultDirectInstallers();
     }
     const json: unknown = await resp.json();
     return parseGitHubReleasePayload(json);
   } catch {
-    return emptyReleaseInfo("error");
+    return getDefaultDirectInstallers();
   } finally {
     clearTimeout(timer);
   }

@@ -1,10 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
-  IOS_PROFILE_URL,
-  RELEASES_PAGE_URL,
+  ANDROID_APK_FILE_NAME,
+  DIRECT_DOWNLOAD_BASE_URL,
+  WINDOWS_EXE_FILE_NAME,
+  WINDOWS_MSI_FILE_NAME,
   detectClientPlatform,
   fetchLatestReleaseInfo,
   formatFileSizeMb,
+  getDefaultDirectInstallers,
   parseGitHubReleasePayload,
 } from "../utils/installers";
 
@@ -43,61 +46,76 @@ describe("installers helpers", () => {
     ).toBe("other");
   });
 
-  it("formats file size and parses release assets for exe, msi and apk", () => {
+  it("provides canonical direct-download URLs by default", () => {
+    const defaults = getDefaultDirectInstallers();
+    expect(defaults.status).toBe("fallback");
+    expect(defaults.windowsExe.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_EXE_FILE_NAME}`
+    );
+    expect(defaults.windowsMsi.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_MSI_FILE_NAME}`
+    );
+    expect(defaults.androidApk.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${ANDROID_APK_FILE_NAME}`
+    );
+  });
+
+  it("formats file size and enriches direct links when release assets exist", () => {
     expect(formatFileSizeMb(13_002_342)).toBe("12.4 MB");
     expect(formatFileSizeMb(0)).toBeNull();
 
     const ready = parseGitHubReleasePayload({
-      tag_name: "v0.1.0",
-      html_url: "https://github.com/ZLUCK4270/UNO_MERCY/releases/tag/v0.1.0",
+      tag_name: "v0.1.1",
       assets: [
         {
           name: "uno-mercy-windows-setup.exe",
           browser_download_url:
-            "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.0/uno-mercy-windows-setup.exe",
+            "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.1/uno-mercy-windows-setup.exe",
           size: 10_485_760,
         },
         {
           name: "uno-mercy-windows-setup.msi",
           browser_download_url:
-            "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.0/uno-mercy-windows-setup.msi",
+            "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.1/uno-mercy-windows-setup.msi",
           size: 11_534_336,
         },
         {
           name: "uno-mercy-android-arm64.apk",
           browser_download_url:
-            "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.0/uno-mercy-android-arm64.apk",
+            "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.1/uno-mercy-android-arm64.apk",
           size: 16_777_216,
         },
       ],
     });
 
     expect(ready.status).toBe("ready");
-    expect(ready.tagName).toBe("v0.1.0");
+    expect(ready.tagName).toBe("v0.1.1");
     expect(ready.windowsExe).toEqual({
-      url: "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.0/uno-mercy-windows-setup.exe",
+      url: "https://github.com/ZLUCK4270/UNO_MERCY/releases/download/v0.1.1/uno-mercy-windows-setup.exe",
       fileName: "uno-mercy-windows-setup.exe",
       sizeLabel: "10.0 MB",
     });
-    expect(ready.windowsMsi?.fileName).toBe("uno-mercy-windows-setup.msi");
-    expect(ready.androidApk?.sizeLabel).toBe("16.0 MB");
-    expect(ready.iosProfileUrl).toBe(IOS_PROFILE_URL);
+    expect(ready.windowsMsi.fileName).toBe("uno-mercy-windows-setup.msi");
+    expect(ready.androidApk.sizeLabel).toBe("16.0 MB");
 
-    const empty = parseGitHubReleasePayload({
-      tag_name: "v0.1.0",
+    const missingAssets = parseGitHubReleasePayload({
+      tag_name: "v0.1.1",
       assets: [{ name: "README.txt", browser_download_url: "https://x/y" }],
     });
-    expect(empty.status).toBe("empty");
-    expect(empty.windowsExe).toBeNull();
-    expect(empty.androidApk).toBeNull();
+    expect(missingAssets.status).toBe("fallback");
+    expect(missingAssets.windowsExe.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_EXE_FILE_NAME}`
+    );
+    expect(missingAssets.androidApk.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${ANDROID_APK_FILE_NAME}`
+    );
   });
 
-  it("handles 200, 404 and network errors safely in fetchLatestReleaseInfo", async () => {
+  it("keeps direct download URLs across 200, 403 rate limit, 404 and network errors", async () => {
     const okFetch: typeof fetch = async () =>
       new Response(
         JSON.stringify({
           tag_name: "v0.2.0",
-          html_url: `${RELEASES_PAGE_URL}/tag/v0.2.0`,
           assets: [
             {
               name: "uno-mercy-android-arm64.apk",
@@ -112,19 +130,31 @@ describe("installers helpers", () => {
     const okRes = await fetchLatestReleaseInfo(okFetch);
     expect(okRes.status).toBe("ready");
     expect(okRes.tagName).toBe("v0.2.0");
-    expect(okRes.androidApk?.url).toBe("https://example.com/uno.apk");
+    expect(okRes.androidApk.url).toBe("https://example.com/uno.apk");
+
+    const rateLimitedFetch: typeof fetch = async () =>
+      new Response("API rate limit exceeded", { status: 403 });
+    const rlRes = await fetchLatestReleaseInfo(rateLimitedFetch);
+    expect(rlRes.status).toBe("fallback");
+    expect(rlRes.windowsExe.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_EXE_FILE_NAME}`
+    );
 
     const notFoundFetch: typeof fetch = async () =>
       new Response("Not Found", { status: 404 });
     const emptyRes = await fetchLatestReleaseInfo(notFoundFetch);
-    expect(emptyRes.status).toBe("empty");
-    expect(emptyRes.releasePageUrl).toBe(RELEASES_PAGE_URL);
+    expect(emptyRes.status).toBe("fallback");
+    expect(emptyRes.androidApk.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${ANDROID_APK_FILE_NAME}`
+    );
 
     const failingFetch: typeof fetch = async () => {
       throw new Error("network down");
     };
     const errRes = await fetchLatestReleaseInfo(failingFetch);
-    expect(errRes.status).toBe("error");
-    expect(errRes.iosProfileUrl).toBe(IOS_PROFILE_URL);
+    expect(errRes.status).toBe("fallback");
+    expect(errRes.windowsMsi.url).toBe(
+      `${DIRECT_DOWNLOAD_BASE_URL}/${WINDOWS_MSI_FILE_NAME}`
+    );
   });
 });
