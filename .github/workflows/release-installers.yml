@@ -83,7 +83,7 @@ jobs:
           cache-dependency-path: apps/client/package-lock.json
 
       - name: Setup Java 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
@@ -101,9 +101,20 @@ jobs:
       - name: Install Android SDK & NDK
         shell: bash
         run: |
+          set -euo pipefail
           SDK_MANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
           yes | "${SDK_MANAGER}" --licenses >/dev/null || true
-          "${SDK_MANAGER}" "platforms;android-37" "build-tools;36.0.0" "ndk;27.2.12479018"
+          PLATFORM_PKG="$("${SDK_MANAGER}" --list 2>/dev/null | grep -oE 'platforms;android-37(\.[0-9]+)?' | sort -V | tail -n 1 || true)"
+          if [ -z "${PLATFORM_PKG}" ]; then
+            PLATFORM_PKG="platforms;android-37.0"
+          fi
+          echo "Installing Android SDK platform: ${PLATFORM_PKG}"
+          "${SDK_MANAGER}" "${PLATFORM_PKG}" "build-tools;36.0.0" "ndk;27.2.12479018"
+          if [ -d "${ANDROID_HOME}/platforms/android-37.0" ] && [ ! -e "${ANDROID_HOME}/platforms/android-37" ]; then
+            ln -s "${ANDROID_HOME}/platforms/android-37.0" "${ANDROID_HOME}/platforms/android-37"
+          fi
+          sed -i 's/\r$//' apps/client/src-tauri/gen/android/gradlew
+          chmod +x apps/client/src-tauri/gen/android/gradlew
           echo "NDK_HOME=${ANDROID_HOME}/ndk/27.2.12479018" >> "$GITHUB_ENV"
 
       - name: Install frontend dependencies
@@ -179,15 +190,32 @@ jobs:
   publish-release:
     name: Publish GitHub Release
     needs: [build-windows, build-android]
+    if: always() && (needs.build-windows.result == 'success' || needs.build-android.result == 'success')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download build artifacts
+      - name: Download Windows installers
+        if: needs.build-windows.result == 'success'
         uses: actions/download-artifact@v4
         with:
-          path: release-assets
+          name: windows-installers
+          path: release-assets/upload
+
+      - name: Download Android APK
+        if: needs.build-android.result == 'success'
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets/upload
+
+      - name: Prepare iOS Web Clip profile
+        shell: bash
+        run: |
+          mkdir -p release-assets/upload
+          cp apps/client/public/uno-mercy-ios.mobileconfig release-assets/upload/
+          ls -lh release-assets/upload
 
       - name: Resolve release tag
         id: tag
@@ -211,7 +239,4 @@ jobs:
             - **PC (Windows):** descarga `uno-mercy-windows-setup.exe` (o `uno-mercy-windows-setup.msi`). Incluye modo Offline (motor Rust local) y Multijugador Online.
             - **Android:** descarga e instala `uno-mercy-android-arm64.apk`. Incluye modo Offline (motor Rust local) y Multijugador Online.
             - **iOS (iPhone / iPad):** descarga `uno-mercy-ios.mobileconfig` (o abre el portal web en Safari → **Compartir → Agregar a pantalla de inicio**) para abrir UNO Mercy en pantalla completa con **Solo vs Bots** y **Multijugador Online**.
-          files: |
-            release-assets/windows-installers/*
-            release-assets/android-apk/*
-            apps/client/public/uno-mercy-ios.mobileconfig
+          files: release-assets/upload/*

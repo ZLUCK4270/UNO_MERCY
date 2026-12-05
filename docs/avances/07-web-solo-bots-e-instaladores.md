@@ -30,8 +30,8 @@ Se habilitó la experiencia completa tanto desde **navegador web / PWA** como de
 - **`.github/workflows/release-installers.yml`:**
   - Disparable manualmente (`workflow_dispatch` con input `tag`, por defecto `v0.1.0`) o mediante tags `v*`.
   - **`build-windows` (`windows-latest`):** instala Node 22 + Rust estable, ejecuta `npm run tauri build` y normaliza los nombres a `uno-mercy-windows-setup.exe` y `uno-mercy-windows-setup.msi`.
-  - **`build-android` (`ubuntu-latest`):** configura Node 22, Java 21, Rust `aarch64-linux-android`, Android SDK 37 / Build Tools `36.0.0` / NDK `27.2.12479018`, ejecuta `npx tauri android build --apk --target aarch64`, alinea con `zipalign` y firma con `apksigner` generando `uno-mercy-android-arm64.apk`.
-  - **`publish-release`:** descarga ambos artefactos, adjunta `uno-mercy-ios.mobileconfig` y publica la Release en GitHub con `softprops/action-gh-release@v2`.
+  - **`build-android` (`ubuntu-latest`):** configura Node 22, Java 21 (`setup-java@v5`), Rust `aarch64-linux-android`, resuelve `platforms;android-37.0` (con enlace simbólico a `android-37`), Build Tools `36.0.0`, NDK `27.2.12479018`, normaliza permisos/CRLF de `gradlew`, ejecuta `npx tauri android build --apk --target aarch64`, alinea con `zipalign` y firma con `apksigner` generando `uno-mercy-android-arm64.apk`.
+  - **`publish-release`:** usa `if: always() && (needs.build-windows.result == 'success' || needs.build-android.result == 'success')` para publicar los instaladores que hayan compilado correctamente junto con `uno-mercy-ios.mobileconfig` mediante `softprops/action-gh-release@v2`.
 
 ## 3. Resultados y verificación
 - **`.\scripts\check.ps1`:**

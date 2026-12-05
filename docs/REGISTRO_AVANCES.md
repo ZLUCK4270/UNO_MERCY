@@ -260,7 +260,7 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 - `apps/client/public/icons/icon-{180,192,512}.png`, `src-tauri/icons/icon.{png,ico}`, `public/manifest.webmanifest`, `index.html`, `public/sw.js`, `src/main.tsx` y `public/uno-mercy-ios.mobileconfig`: iconos propios, Service Worker PWA y perfil Apple Web Clip XML válido.
 - `crates/server/src/routes.rs` y `crates/server/src/tests.rs`: soporte MIME `application/x-apple-aspen-config` para `.mobileconfig` y cobertura en test HTTP.
 - `apps/client/src/utils/installers.ts`, `src/__tests__/installers.test.ts` y `src/views/GameHubView.tsx`: detección de dispositivo, consulta segura de GitHub Releases (`/releases/latest`) y panel unificado de 3 tarjetas (**PC**, **Android**, **iOS**) + botón PWA 1 clic.
-- `.github/workflows/release-installers.yml`: nombres canónicos (`uno-mercy-windows-setup.{exe,msi}`, `uno-mercy-android-arm64.apk`) y adjunto de `uno-mercy-ios.mobileconfig` en cada Release.
+- `.github/workflows/release-installers.yml` y `apps/client/src-tauri/gen/android/gradlew`: nombres canónicos (`uno-mercy-windows-setup.{exe,msi}`, `uno-mercy-android-arm64.apk`), resolución `platforms;android-37.0` + enlace `android-37`, `gradlew` con bit ejecutable `100755`, `setup-java@v5` y `publish-release` resiliente adjuntando `uno-mercy-ios.mobileconfig`.
 
 #### Evidencia de Tests Ejecutados
 - `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **11 passed; 0 failed**).
