@@ -38,6 +38,13 @@ impl Database {
     }
 
     async fn init(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("PRAGMA journal_mode = WAL;")
+            .execute(&self.pool)
+            .await?;
+        sqlx::query("PRAGMA busy_timeout = 5000;")
+            .execute(&self.pool)
+            .await?;
+
         sqlx::query(
             r#"
             CREATE TABLE IF NOT EXISTS matches (
@@ -66,6 +73,11 @@ impl Database {
         .execute(&self.pool)
         .await?;
 
+        Ok(())
+    }
+
+    pub async fn ping(&self) -> Result<(), sqlx::Error> {
+        sqlx::query("SELECT 1").execute(&self.pool).await?;
         Ok(())
     }
 

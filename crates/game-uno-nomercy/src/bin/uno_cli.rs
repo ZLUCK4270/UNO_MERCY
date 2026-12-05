@@ -89,6 +89,7 @@ fn print_table(view: &UnoPlayerView, players: &[PlayerConfig]) {
             Some(PlayerKind::Bot(BotDifficulty::Easy)) => "Bot Fácil",
             Some(PlayerKind::Bot(BotDifficulty::Normal)) => "Bot Normal",
             Some(PlayerKind::Bot(BotDifficulty::Hard)) => "Bot No Mercy",
+            Some(PlayerKind::Bot(BotDifficulty::Ruthless)) => "Bot Despiadado",
             None => "Jugador",
         };
         if p.eliminated {
@@ -216,6 +217,21 @@ fn print_events(events: &[UnoEvent], players: &[PlayerConfig]) {
                     drawn_count
                 );
             }
+            UnoEvent::UnoCalled { player } => {
+                println!("  📢 ¡{} cantó UNO!", name_of(*player));
+            }
+            UnoEvent::UnoCaught {
+                catcher,
+                target,
+                drawn,
+            } => {
+                println!(
+                    "  🚨 ¡{} atrapó a {} sin cantar UNO! (+{} cartas)",
+                    name_of(*catcher),
+                    name_of(*target),
+                    drawn
+                );
+            }
             UnoEvent::PlayerEliminated { player, hand_size } => {
                 println!(
                     "  \x1b[91m☠ ¡MERCY RULE! {} llegó a {} cartas y quedó ELIMINADO.\x1b[0m",
@@ -290,24 +306,52 @@ fn human_choose_action(view: &UnoPlayerView, valid: &[UnoAction]) -> UnoAction {
                     "   0) \x1b[91mAceptar penalización (+{} cartas)\x1b[0m",
                     view.pending_draw
                 );
-            } else {
-                println!("   0) Robar 1 carta y pasar turno");
+            } else if valid.contains(&UnoAction::DrawCard) {
+                println!("   0) Robar del mazo hasta poder jugar");
+            }
+            if valid.contains(&UnoAction::CallUno) {
+                println!("  98) \x1b[93m¡Cantar UNO!\x1b[0m");
+            }
+            let catch_targets: Vec<PlayerId> = valid
+                .iter()
+                .filter_map(|act| match act {
+                    UnoAction::CatchUno { target } => Some(*target),
+                    _ => None,
+                })
+                .collect();
+            if !catch_targets.is_empty() {
+                println!("  99) \x1b[91mAtrapar rival sin cantar UNO (+2)\x1b[0m");
             }
 
             loop {
                 let choice = read_usize(
                     &format!("Elige una opción [0-{}]: ", view.my_hand.len()),
                     0,
-                    view.my_hand.len(),
+                    99,
                     0,
                 );
 
+                if choice == 98 && valid.contains(&UnoAction::CallUno) {
+                    return UnoAction::CallUno;
+                }
+                if choice == 99 {
+                    if let Some(&target) = catch_targets.first() {
+                        return UnoAction::CatchUno { target };
+                    }
+                }
                 if choice == 0 {
-                    return if view.pending_draw > 0 {
-                        UnoAction::AcceptPenalty
-                    } else {
-                        UnoAction::DrawCard
-                    };
+                    if view.pending_draw > 0 {
+                        return UnoAction::AcceptPenalty;
+                    }
+                    if valid.contains(&UnoAction::DrawCard) {
+                        return UnoAction::DrawCard;
+                    }
+                    println!("  Ya tienes cartas jugables en tu mano.");
+                    continue;
+                }
+                if choice > view.my_hand.len() {
+                    println!("  Opción fuera de rango.");
+                    continue;
                 }
 
                 let card_index = choice - 1;
@@ -352,11 +396,12 @@ fn main() {
     };
     let bot_count = read_usize("Cantidad de Bots (1-5) [3]: ", 1, 5, 3);
     println!("Dificultad de los Bots:");
-    println!("  1) Fácil   2) Normal   3) No Mercy");
-    let diff_choice = read_usize("Elige dificultad [1-3, default 2]: ", 1, 3, 2);
+    println!("  1) Fácil   2) Normal   3) No Mercy   4) Despiadado");
+    let diff_choice = read_usize("Elige dificultad [1-4, default 2]: ", 1, 4, 2);
     let difficulty = match diff_choice {
         1 => BotDifficulty::Easy,
         3 => BotDifficulty::Hard,
+        4 => BotDifficulty::Ruthless,
         _ => BotDifficulty::Normal,
     };
 

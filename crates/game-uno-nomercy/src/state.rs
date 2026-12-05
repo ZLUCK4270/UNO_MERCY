@@ -79,10 +79,15 @@ pub enum UnoAction {
         card_index: usize,
         chosen_color: Option<Color>,
     },
-    /// Draw 1 card when `pending_draw == 0` (also ends the turn, or eliminates via Mercy Rule).
+    /// Draw cards until finding a playable card when `pending_draw == 0`
+    /// (also passes turn if deck runs out, or eliminates via Mercy Rule).
     DrawCard,
     /// Accept and draw all `pending_draw` cards from an active draw stack.
     AcceptPenalty,
+    /// Declare "UNO!" right before playing down to 1 card (2 cards in hand) or while still unguarded at 1 card.
+    CallUno,
+    /// Catch an opponent who dropped to 1 card without calling UNO (+2 penalty to target).
+    CatchUno { target: PlayerId },
     /// Choose the target player for a hand swap after playing a 7.
     ChooseSwapTarget { target: PlayerId },
     /// Choose the target color when hit by a Wild Color Roulette.
@@ -148,6 +153,14 @@ pub enum UnoEvent {
     DeckReshuffled {
         cards_returned: usize,
     },
+    UnoCalled {
+        player: PlayerId,
+    },
+    UnoCaught {
+        catcher: PlayerId,
+        target: PlayerId,
+        drawn: usize,
+    },
     GameWon {
         winner: PlayerId,
         reason: WinReason,
@@ -162,6 +175,8 @@ pub struct PublicPlayerInfo {
     pub kind: PlayerKind,
     pub card_count: usize,
     pub eliminated: bool,
+    pub called_uno: bool,
+    pub uno_vulnerable: bool,
 }
 
 /// Redacted view of the table for a single player (`BoardGame::view_for`).

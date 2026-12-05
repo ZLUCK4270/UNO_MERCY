@@ -38,12 +38,17 @@ pub enum ClientMessage {
         code: String,
         player_name: String,
     },
+    ReconnectRoom {
+        code: String,
+        reconnect_token: String,
+    },
     ListPublicRooms,
     FillWithBots {
         difficulty: BotDifficulty,
     },
     RemoveBots,
     StartGame,
+    Rematch,
     GameAction {
         action: Value,
     },
@@ -61,10 +66,14 @@ pub enum ServerMessage {
     RoomCreated {
         room: RoomSummary,
         your_player_id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reconnect_token: Option<String>,
     },
     RoomJoined {
         room: RoomSummary,
         your_player_id: PlayerId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        reconnect_token: Option<String>,
     },
     RoomUpdated {
         room: RoomSummary,

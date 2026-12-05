@@ -18,6 +18,8 @@ pub(crate) struct PlayerSeat {
     pub kind: PlayerKind,
     pub hand: Vec<Card>,
     pub eliminated: bool,
+    pub uno_called: bool,
+    pub uno_vulnerable: bool,
 }
 
 /// Authoritative state machine for **UNO Show 'Em No Mercy** (168-card deck).
@@ -72,6 +74,33 @@ impl UnoNoMercyGame {
         self.current_idx = self.next_active_idx(self.current_idx, steps);
     }
 
+    fn clear_catch_windows(&mut self) {
+        for seat in &mut self.players {
+            seat.uno_vulnerable = false;
+        }
+    }
+
+    fn clear_all_uno_flags(&mut self) {
+        for seat in &mut self.players {
+            seat.uno_called = false;
+            seat.uno_vulnerable = false;
+        }
+    }
+
+    fn has_playable_card(&self, seat_idx: usize) -> bool {
+        let Some(top) = self.discard_pile.last() else {
+            return false;
+        };
+        self.players[seat_idx].hand.iter().any(|card| {
+            card.can_play_on(
+                top,
+                self.active_color,
+                self.pending_draw,
+                self.min_stack_value,
+            )
+        })
+    }
+
     fn draw_one_card(&mut self, events: &mut Vec<UnoEvent>) -> Option<Card> {
         if self.draw_pile.is_empty() && self.discard_pile.len() > 1 {
             let top = self.discard_pile.pop().expect("discard pile has > 1 card");
@@ -108,6 +137,8 @@ impl UnoNoMercyGame {
 
         let player = self.players[seat_idx].id;
         self.players[seat_idx].eliminated = true;
+        self.players[seat_idx].uno_called = false;
+        self.players[seat_idx].uno_vulnerable = false;
         let dropped_hand: Vec<Card> = std::mem::take(&mut self.players[seat_idx].hand);
         self.return_cards_under_top_discard(dropped_hand);
 
@@ -205,6 +236,9 @@ impl UnoNoMercyGame {
             )));
         }
 
+        // Any subsequent play closes open catch windows from prior turns.
+        self.clear_catch_windows();
+
         let card = self.players[seat_idx].hand.remove(card_index);
         let new_active_color = card.color.or(chosen_color).unwrap_or(self.active_color);
 
@@ -244,12 +278,22 @@ impl UnoNoMercyGame {
             return Ok(events);
         }
 
+        if self.players[seat_idx].hand.len() == 1 {
+            if !self.players[seat_idx].uno_called {
+                self.players[seat_idx].uno_vulnerable = true;
+            }
+        } else {
+            self.players[seat_idx].uno_called = false;
+            self.players[seat_idx].uno_vulnerable = false;
+        }
+
         match card.kind {
             CardKind::Number(7) => {
                 self.phase = TurnPhase::AwaitingSwapTarget { player };
             }
             CardKind::Number(0) => {
                 self.rotate_active_hands();
+                self.clear_all_uno_flags();
                 events.push(UnoEvent::HandsRotated {
                     direction: self.direction,
                 });
@@ -332,28 +376,55 @@ impl UnoNoMercyGame {
     fn handle_draw_card(&mut self, seat_idx: usize) -> Result<Vec<UnoEvent>, GameError> {
         if self.pending_draw > 0 {
             return Err(GameError::InvalidAction(
-                "cannot draw a single card while a draw penalty is active; stack or accept penalty"
-                    .to_string(),
+                "cannot draw while a draw penalty is active; stack or accept penalty".to_string(),
+            ));
+        }
+        if self.has_playable_card(seat_idx) {
+            return Err(GameError::InvalidAction(
+                "you already have a playable card in hand".to_string(),
             ));
         }
 
+        self.clear_catch_windows();
+        self.players[seat_idx].uno_called = false;
+        self.players[seat_idx].uno_vulnerable = false;
+
+        let top = *self
+            .discard_pile
+            .last()
+            .expect("discard pile always has at least one card");
         let player = self.players[seat_idx].id;
         let mut events = Vec::new();
+        let mut drawn = 0usize;
+        let mut found_playable = false;
 
-        let drawn = match self.draw_one_card(&mut events) {
-            Some(card) => {
-                self.players[seat_idx].hand.push(card);
-                1
+        loop {
+            if self.players[seat_idx].hand.len() >= self.config.mercy_limit {
+                break;
             }
-            None => 0,
-        };
+            let Some(card) = self.draw_one_card(&mut events) else {
+                break;
+            };
+            let can_play = card.can_play_on(&top, self.active_color, 0, 0);
+            self.players[seat_idx].hand.push(card);
+            drawn += 1;
+
+            if self.players[seat_idx].hand.len() >= self.config.mercy_limit {
+                break;
+            }
+            if can_play {
+                found_playable = true;
+                break;
+            }
+        }
+
         events.push(UnoEvent::CardsDrawn {
             player,
             count: drawn,
         });
 
-        self.check_mercy_rule(seat_idx, &mut events);
-        if !self.is_finished() {
+        let eliminated = self.check_mercy_rule(seat_idx, &mut events);
+        if !self.is_finished() && (eliminated || !found_playable) {
             self.advance_turn(1);
         }
 
@@ -366,6 +437,10 @@ impl UnoNoMercyGame {
                 "no active draw penalty to accept".to_string(),
             ));
         }
+
+        self.clear_catch_windows();
+        self.players[seat_idx].uno_called = false;
+        self.players[seat_idx].uno_vulnerable = false;
 
         let player = self.players[seat_idx].id;
         let to_draw = self.pending_draw as usize;
@@ -420,6 +495,10 @@ impl UnoNoMercyGame {
             (&mut right[0], &mut left[target_idx])
         };
         std::mem::swap(&mut a.hand, &mut b.hand);
+        a.uno_called = false;
+        a.uno_vulnerable = false;
+        b.uno_called = false;
+        b.uno_vulnerable = false;
 
         self.phase = TurnPhase::AwaitingPlay;
         self.advance_turn(1);
@@ -462,6 +541,11 @@ impl UnoNoMercyGame {
             }
         }
 
+        if drawn_count > 0 {
+            self.players[seat_idx].uno_called = false;
+            self.players[seat_idx].uno_vulnerable = false;
+        }
+
         events.push(UnoEvent::RouletteResolved {
             victim,
             chosen_color: color,
@@ -474,6 +558,71 @@ impl UnoNoMercyGame {
             self.phase = TurnPhase::AwaitingPlay;
             self.advance_turn(1);
         }
+
+        Ok(events)
+    }
+
+    fn handle_call_uno(&mut self, seat_idx: usize) -> Result<Vec<UnoEvent>, GameError> {
+        let player = self.players[seat_idx].id;
+        let can_call_on_two =
+            self.players[seat_idx].hand.len() == 2 && self.has_playable_card(seat_idx);
+        let can_call_on_one = self.players[seat_idx].hand.len() == 1;
+
+        if self.players[seat_idx].uno_called || (!can_call_on_two && !can_call_on_one) {
+            return Err(GameError::InvalidAction(
+                "cannot call UNO in current hand state".to_string(),
+            ));
+        }
+
+        self.players[seat_idx].uno_called = true;
+        self.players[seat_idx].uno_vulnerable = false;
+
+        Ok(vec![UnoEvent::UnoCalled { player }])
+    }
+
+    fn handle_catch_uno(
+        &mut self,
+        seat_idx: usize,
+        target: PlayerId,
+    ) -> Result<Vec<UnoEvent>, GameError> {
+        let catcher = self.players[seat_idx].id;
+        if target == catcher {
+            return Err(GameError::InvalidAction(
+                "cannot catch yourself for not calling UNO".to_string(),
+            ));
+        }
+
+        let target_idx = self.seat_index(target)?;
+        if self.players[target_idx].eliminated
+            || !self.players[target_idx].uno_vulnerable
+            || self.players[target_idx].hand.len() != 1
+        {
+            return Err(GameError::InvalidAction(format!(
+                "player {target} is not vulnerable to an UNO catch"
+            )));
+        }
+
+        let mut events = Vec::new();
+        let mut drawn = 0usize;
+        for _ in 0..2 {
+            if let Some(card) = self.draw_one_card(&mut events) {
+                self.players[target_idx].hand.push(card);
+                drawn += 1;
+            } else {
+                break;
+            }
+        }
+
+        self.players[target_idx].uno_vulnerable = false;
+        self.players[target_idx].uno_called = false;
+
+        events.push(UnoEvent::UnoCaught {
+            catcher,
+            target,
+            drawn,
+        });
+
+        self.check_mercy_rule(target_idx, &mut events);
 
         Ok(events)
     }
@@ -573,6 +722,8 @@ impl BoardGame for UnoNoMercyGame {
                 kind: p.kind,
                 hand,
                 eliminated: false,
+                uno_called: false,
+                uno_vulnerable: false,
             });
         }
 
@@ -670,6 +821,10 @@ impl BoardGame for UnoNoMercyGame {
             (TurnPhase::AwaitingPlay, UnoAction::AcceptPenalty) => {
                 self.handle_accept_penalty(seat_idx)
             }
+            (TurnPhase::AwaitingPlay, UnoAction::CallUno) => self.handle_call_uno(seat_idx),
+            (TurnPhase::AwaitingPlay, UnoAction::CatchUno { target }) => {
+                self.handle_catch_uno(seat_idx, target)
+            }
             (TurnPhase::AwaitingSwapTarget { .. }, UnoAction::ChooseSwapTarget { target }) => {
                 self.handle_choose_swap_target(seat_idx, target)
             }
@@ -701,6 +856,8 @@ impl BoardGame for UnoNoMercyGame {
                     kind: p.kind,
                     card_count: p.hand.len(),
                     eliminated: p.eliminated,
+                    called_uno: p.uno_called,
+                    uno_vulnerable: p.uno_vulnerable,
                 })
                 .collect(),
             current_turn: self.current_turn(),
@@ -771,8 +928,48 @@ impl BoardGame for UnoNoMercyGame {
 
                 if self.pending_draw > 0 {
                     actions.push(UnoAction::AcceptPenalty);
-                } else {
+                } else if actions.is_empty() {
                     actions.push(UnoAction::DrawCard);
+                }
+
+                let has_playable = actions
+                    .iter()
+                    .any(|act| matches!(act, UnoAction::PlayCard { .. }));
+                let seat = &self.players[seat_idx];
+                if !seat.uno_called
+                    && ((seat.hand.len() == 2 && has_playable) || seat.hand.len() == 1)
+                {
+                    actions.push(UnoAction::CallUno);
+                }
+
+                for opp in &self.players {
+                    if opp.id != player
+                        && !opp.eliminated
+                        && opp.uno_vulnerable
+                        && opp.hand.len() == 1
+                    {
+                        actions.push(UnoAction::CatchUno { target: opp.id });
+                    }
+                }
+
+                let has_playable = actions
+                    .iter()
+                    .any(|act| matches!(act, UnoAction::PlayCard { .. }));
+                let seat = &self.players[seat_idx];
+                if !seat.uno_called
+                    && ((seat.hand.len() == 2 && has_playable) || seat.hand.len() == 1)
+                {
+                    actions.push(UnoAction::CallUno);
+                }
+
+                for opp in &self.players {
+                    if opp.id != player
+                        && !opp.eliminated
+                        && opp.uno_vulnerable
+                        && opp.hand.len() == 1
+                    {
+                        actions.push(UnoAction::CatchUno { target: opp.id });
+                    }
                 }
 
                 actions

@@ -29,6 +29,8 @@ fn seat(id: usize, hand: Vec<Card>) -> PlayerSeat {
         kind: PlayerKind::Human,
         hand,
         eliminated: false,
+        uno_called: false,
+        uno_vulnerable: false,
     }
 }
 
@@ -643,6 +645,7 @@ fn full_bot_matches_complete_cleanly_across_all_difficulties() {
         BotDifficulty::Easy,
         BotDifficulty::Normal,
         BotDifficulty::Hard,
+        BotDifficulty::Ruthless,
     ]
     .into_iter()
     .enumerate()
@@ -689,4 +692,295 @@ fn dyn_board_game_json_roundtrip_works() {
     let last_action = actions.last().unwrap().clone();
     let events_json = dyn_game.apply_action_json(turn, last_action).unwrap();
     assert!(!events_json.is_empty());
+}
+
+#[test]
+fn draw_until_playable_draws_until_match_and_keeps_turn() {
+    let p0 = vec![
+        Card::colored(Color::Blue, CardKind::Number(8)),
+        Card::colored(Color::Red, CardKind::Number(9)),
+    ];
+    let p1 = vec![Card::colored(Color::Green, CardKind::Number(2))];
+    // Draw pile pops from the end: Green 4 -> Yellow 3 -> Red 7 (matches active color Red!).
+    let draw_pile = vec![
+        Card::colored(Color::Blue, CardKind::Number(1)),
+        Card::colored(Color::Red, CardKind::Number(7)),
+        Card::colored(Color::Yellow, CardKind::Number(3)),
+        Card::colored(Color::Green, CardKind::Number(4)),
+    ];
+
+    let mut game = UnoNoMercyGame::from_test_state(
+        vec![seat(0, p0), seat(1, p1)],
+        0,
+        Direction::Clockwise,
+        draw_pile,
+        vec![Card::colored(Color::Red, CardKind::Number(5))],
+        Color::Red,
+        0,
+        0,
+        TurnPhase::AwaitingPlay,
+        UnoConfig::default(),
+        10,
+    );
+
+    // P0 already holds Red 9, so DrawCard must be rejected.
+    let err = game
+        .apply_action(PlayerId(0), UnoAction::DrawCard)
+        .unwrap_err();
+    assert!(matches!(err, GameError::InvalidAction(_)));
+
+    // Remove Red 9 by playing it on Red 5, leaving P1 with Green 2 on top Red 9.
+    game.apply_action(
+        PlayerId(0),
+        UnoAction::PlayCard {
+            card_index: 1,
+            chosen_color: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(game.current_turn(), Some(PlayerId(1)));
+
+    // P1 cannot play Green 2 on Red 9 -> draws 3 cards until Red 7, keeps turn to play it.
+    let events = game.apply_action(PlayerId(1), UnoAction::DrawCard).unwrap();
+    assert!(events.contains(&UnoEvent::CardsDrawn {
+        player: PlayerId(1),
+        count: 3,
+    }));
+    assert_eq!(game.view_for(PlayerId(1)).unwrap().my_hand.len(), 4);
+    assert_eq!(game.current_turn(), Some(PlayerId(1)));
+}
+
+#[test]
+fn draw_until_playable_triggers_mercy_ko_at_25_even_if_25th_matches() {
+    let p0 = vec![Card::colored(Color::Blue, CardKind::Number(4)); 23];
+    let p1 = vec![Card::colored(Color::Red, CardKind::Number(2))];
+    // 1st draw: Green 1 (24 cards), 2nd draw: Red 8 (25th card, playable, still Mercy KO).
+    let draw_pile = vec![
+        Card::colored(Color::Red, CardKind::Number(8)),
+        Card::colored(Color::Green, CardKind::Number(1)),
+    ];
+
+    let mut game = UnoNoMercyGame::from_test_state(
+        vec![seat(0, p0), seat(1, p1)],
+        0,
+        Direction::Clockwise,
+        draw_pile,
+        vec![Card::colored(Color::Red, CardKind::Number(5))],
+        Color::Red,
+        0,
+        0,
+        TurnPhase::AwaitingPlay,
+        UnoConfig::default(),
+        15,
+    );
+
+    let events = game.apply_action(PlayerId(0), UnoAction::DrawCard).unwrap();
+    assert!(events.contains(&UnoEvent::PlayerEliminated {
+        player: PlayerId(0),
+        hand_size: 25,
+    }));
+    assert!(events.contains(&UnoEvent::GameWon {
+        winner: PlayerId(1),
+        reason: WinReason::LastPlayerStanding,
+    }));
+    assert!(game.is_finished());
+}
+
+#[test]
+fn uno_callout_prevents_catch_and_missing_callout_allows_plus_two_catch() {
+    let p0 = vec![
+        Card::colored(Color::Red, CardKind::Number(4)),
+        Card::colored(Color::Blue, CardKind::Number(7)),
+    ];
+    let p1 = vec![
+        Card::colored(Color::Red, CardKind::Number(8)),
+        Card::colored(Color::Green, CardKind::Number(2)),
+    ];
+    let p2 = vec![Card::colored(Color::Red, CardKind::Number(6))];
+
+    let mut game = UnoNoMercyGame::from_test_state(
+        vec![seat(0, p0), seat(1, p1), seat(2, p2)],
+        0,
+        Direction::Clockwise,
+        vec![Card::colored(Color::Yellow, CardKind::Number(3)); 10],
+        vec![Card::colored(Color::Red, CardKind::Number(1))],
+        Color::Red,
+        0,
+        0,
+        TurnPhase::AwaitingPlay,
+        UnoConfig::default(),
+        21,
+    );
+
+    // P0 plays down to 1 card WITHOUT calling UNO -> becomes vulnerable.
+    game.apply_action(
+        PlayerId(0),
+        UnoAction::PlayCard {
+            card_index: 0,
+            chosen_color: None,
+        },
+    )
+    .unwrap();
+    assert!(game.view_for(PlayerId(1)).unwrap().players[0].uno_vulnerable);
+    assert!(game
+        .valid_actions(PlayerId(1))
+        .contains(&UnoAction::CatchUno {
+            target: PlayerId(0)
+        }));
+
+    // P1 catches P0 before playing -> P0 draws +2 cards, P1 keeps turn.
+    let catch_events = game
+        .apply_action(
+            PlayerId(1),
+            UnoAction::CatchUno {
+                target: PlayerId(0),
+            },
+        )
+        .unwrap();
+    assert!(catch_events.contains(&UnoEvent::UnoCaught {
+        catcher: PlayerId(1),
+        target: PlayerId(0),
+        drawn: 2,
+    }));
+    assert_eq!(game.view_for(PlayerId(0)).unwrap().my_hand.len(), 3);
+    assert_eq!(game.current_turn(), Some(PlayerId(1)));
+
+    // Now P1 calls UNO BEFORE playing down to 1 card -> protected against P2.
+    let call_events = game.apply_action(PlayerId(1), UnoAction::CallUno).unwrap();
+    assert!(call_events.contains(&UnoEvent::UnoCalled {
+        player: PlayerId(1),
+    }));
+    game.apply_action(
+        PlayerId(1),
+        UnoAction::PlayCard {
+            card_index: 0,
+            chosen_color: None,
+        },
+    )
+    .unwrap();
+
+    let p1_public = &game.view_for(PlayerId(2)).unwrap().players[1];
+    assert!(p1_public.called_uno);
+    assert!(!p1_public.uno_vulnerable);
+    assert!(!game
+        .valid_actions(PlayerId(2))
+        .contains(&UnoAction::CatchUno {
+            target: PlayerId(1)
+        }));
+}
+
+#[test]
+fn ruthless_bot_prioritizes_mercy_ko_and_positional_zero_and_reverse() {
+    let bot = UnoBot::new(BotDifficulty::Ruthless);
+    let mut rng = ChaCha8Rng::seed_from_u64(42);
+
+    // Case 1: Next opponent has 18 cards and Ruthless holds WildDrawTen -> immediate KO kill-shot!
+    let mut game_ko = UnoNoMercyGame::from_test_state(
+        vec![
+            seat(
+                0,
+                vec![
+                    Card::colored(Color::Red, CardKind::Number(3)),
+                    Card::wild(CardKind::WildDrawTen),
+                ],
+            ),
+            seat(1, vec![Card::colored(Color::Blue, CardKind::Number(2)); 18]),
+            seat(2, vec![Card::colored(Color::Green, CardKind::Number(4)); 6]),
+        ],
+        0,
+        Direction::Clockwise,
+        vec![],
+        vec![Card::colored(Color::Red, CardKind::Number(5))],
+        Color::Red,
+        0,
+        0,
+        TurnPhase::AwaitingPlay,
+        UnoConfig::default(),
+        1,
+    );
+    let view_ko = game_ko.view_for(PlayerId(0)).unwrap();
+    let valid_ko = game_ko.valid_actions(PlayerId(0));
+    let choice_ko = bot.choose_action(&view_ko, &valid_ko, &mut rng).unwrap();
+    // Calls UNO first if available on 2 cards, or plays WildDrawTen directly; let's check after CallUno too.
+    if choice_ko == UnoAction::CallUno {
+        game_ko.apply_action(PlayerId(0), choice_ko).unwrap();
+        let view2 = game_ko.view_for(PlayerId(0)).unwrap();
+        let valid2 = game_ko.valid_actions(PlayerId(0));
+        let play_ko = bot.choose_action(&view2, &valid2, &mut rng).unwrap();
+        assert!(matches!(play_ko, UnoAction::PlayCard { card_index: 1, .. }));
+    } else {
+        assert!(matches!(
+            choice_ko,
+            UnoAction::PlayCard { card_index: 1, .. }
+        ));
+    }
+
+    // Case 2: Ruthless has 6 cards, prev player (P2) has 1 card, next player (P1) has 8 cards -> plays Number(0) to steal 1-card hand!
+    let mut p0_zero = seat(0, vec![Card::colored(Color::Red, CardKind::Number(4)); 5]);
+    p0_zero
+        .hand
+        .push(Card::colored(Color::Red, CardKind::Number(0)));
+    let game_zero = UnoNoMercyGame::from_test_state(
+        vec![
+            p0_zero,
+            seat(1, vec![Card::colored(Color::Blue, CardKind::Number(2)); 8]),
+            seat(2, vec![Card::colored(Color::Green, CardKind::Number(7))]),
+        ],
+        0,
+        Direction::Clockwise,
+        vec![],
+        vec![Card::colored(Color::Red, CardKind::Number(9))],
+        Color::Red,
+        0,
+        0,
+        TurnPhase::AwaitingPlay,
+        UnoConfig::default(),
+        2,
+    );
+    let view_z = game_zero.view_for(PlayerId(0)).unwrap();
+    let valid_z = game_zero.valid_actions(PlayerId(0));
+    let choice_z = bot.choose_action(&view_z, &valid_z, &mut rng).unwrap();
+    assert_eq!(
+        choice_z,
+        UnoAction::PlayCard {
+            card_index: 5,
+            chosen_color: None,
+        }
+    );
+
+    // Case 3: Next player (P1) has 1 card, prev player (P2) has 6 cards -> plays Reverse instead of plain Number(4) to deny P1.
+    let game_rev = UnoNoMercyGame::from_test_state(
+        vec![
+            seat(
+                0,
+                vec![
+                    Card::colored(Color::Red, CardKind::Number(4)),
+                    Card::colored(Color::Red, CardKind::Reverse),
+                    Card::colored(Color::Blue, CardKind::Number(8)),
+                ],
+            ),
+            seat(1, vec![Card::colored(Color::Blue, CardKind::Number(2))]),
+            seat(2, vec![Card::colored(Color::Green, CardKind::Number(7)); 6]),
+        ],
+        0,
+        Direction::Clockwise,
+        vec![],
+        vec![Card::colored(Color::Red, CardKind::Number(9))],
+        Color::Red,
+        0,
+        0,
+        TurnPhase::AwaitingPlay,
+        UnoConfig::default(),
+        3,
+    );
+    let view_r = game_rev.view_for(PlayerId(0)).unwrap();
+    let valid_r = game_rev.valid_actions(PlayerId(0));
+    let choice_r = bot.choose_action(&view_r, &valid_r, &mut rng).unwrap();
+    assert_eq!(
+        choice_r,
+        UnoAction::PlayCard {
+            card_index: 1,
+            chosen_color: None,
+        }
+    );
 }

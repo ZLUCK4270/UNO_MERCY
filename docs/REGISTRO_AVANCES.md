@@ -13,7 +13,10 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 | :--- | :--- | :--- | :--- |
 | **Fase 1** | Cargo Workspace + `engine-core` (`BoardGame`) + `game-uno-nomercy` (168 cartas, bots, CLI, 12 tests) | Validada (`12/12` tests) | **APROBADO** (`cargo fmt`, `clippy -D warnings`, `cargo test`) |
 | **Fase 2** | Servidor multijugador `crates/server` (Axum + WebSockets + salas por código + SQLite, 5 tests) | Validada (`5/5` tests) | **APROBADO** (`cargo fmt`, `clippy -D warnings`, `cargo test`) |
-| **Fase 3** | App multiplataforma `apps/client` (Tauri v2 + React + TypeScript + Tailwind + Framer Motion) | Diseñada en `docs/DISENO_ARQUITECTURA_Y_UI.md` | Lista para implementar |
+| **Fase 3** | App multiplataforma `apps/client` (Tauri v2 + React + TypeScript + Tailwind + Framer Motion) | Fases 2–3 visuales, responsive, reglas Mattel HWV18 y Bot Despiadado listos | **APROBADO** (`check.ps1`, `src-tauri`, `vite build` + `12/12` TS tests) |
+| **Fase 4** | Animaciones y Game Feel ("Juice": vuelos, screen shake, destellos, hooks `playSfx`) | Completada y verificada | **APROBADO** (`typecheck`, `16/16` TS tests, `vite build`) |
+
+> **Documentación modular por apartado:** ver carpeta [`docs/avances/`](./avances/README.md) (`01-cartas-y-sistema-visual.md`, `02-mesa-hud-y-responsive.md`, `03-reglas-oficiales-no-mercy.md`, `04-jugadores-y-bots-ia.md`, `05-animaciones-y-game-feel.md`).
 
 ---
 
@@ -133,6 +136,136 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 - **Resultado actual:** `APROBADO PARA COMMIT`
 - **Comando ejecutado:** `.\scripts\check.ps1`
 - **Evidencia real:** `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game-uno-nomercy`: `12 passed; 0 failed`; `server`: `5 passed; 0 failed` — total **17 passed; 0 failed**).
+
+---
+
+### Avance #04 — Rediseño Visual Fases 2–3, Reglas Oficiales Mattel HWV18 y Bot Despiadado (`Ruthless`)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `luciano`
+- **Objetivo:** Renovar por completo la identidad visual de cartas y mesa bajo estética *Tactile Arcade Tabletop*, corregir el layout responsive de todos los apartados, completar las reglas oficiales faltantes de UNO Show 'Em No Mercy (`Robar hasta poder jugar` y `¡UNO!` / `Atrapar +2`) e incorporar un 4.º nivel de bot posicional ultra agresivo (`Ruthless` / Despiadado).
+
+#### Documentación modular detallada por apartado
+- [`docs/avances/README.md`](./avances/README.md) — Índice de módulos y estado general.
+- [`docs/avances/01-cartas-y-sistema-visual.md`](./avances/01-cartas-y-sistema-visual.md) — Paleta física, `<UnoCard />`, SVGs propios y Rueda de Color radial.
+- [`docs/avances/02-mesa-hud-y-responsive.md`](./avances/02-mesa-hud-y-responsive.md) — Arena 3 columnas, `Últimas jugadas` ampliado, aro centrado, scrollbars oscuros y abanico responsive sin recortes.
+- [`docs/avances/03-reglas-oficiales-no-mercy.md`](./avances/03-reglas-oficiales-no-mercy.md) — Auditoría HWV18 e implementación de *Draw Until You Can Play* y `CallUno` / `CatchUno`.
+- [`docs/avances/04-jugadores-y-bots-ia.md`](./avances/04-jugadores-y-bots-ia.md) — Bot `Ruthless` (Despiadado) con cacería Mercy KO, lectura posicional de `0`/`7`/`Reverse` y UI.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **9 passed; 0 failed**).
+- `cargo test --manifest-path apps/client/src-tauri/Cargo.toml`: **1 passed; 0 failed**.
+- `apps/client`: `npm run typecheck` OK · `npm test` (**3 archivos / 12 passed; 0 failed**) · `npm run build` OK (`exit 0`).
+
+---
+
+### Avance #05 — Fase 4: Animaciones y Game Feel ("Juice")
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `luciano`
+- **Objetivo:** Completar las micro-interacciones a 60fps basadas en físicas *spring* (`transform`/`opacity`), vuelos de cartas mazo → mano con *stagger*, lanzamiento en arco al descarte, *screen shake* + destellos en impactos pesados (`+6`, `+10`, `MERCY KO`, atrapada `+2`), respeto estricto de `prefers-reduced-motion` y hooks `playSfx` con control de audio en mesa.
+
+#### Documentación modular del apartado
+- [`docs/avances/05-animaciones-y-game-feel.md`](./avances/05-animaciones-y-game-feel.md)
+
+#### Archivos creados y modificados
+- `apps/client/src/utils/sfx.ts`: Hooks `playSfx`, `registerSfxHandler`, mute persistente y cues Web Audio procedurales.
+- `apps/client/src/utils/gameFeel.ts`: `classifyGameEvents` y `computeDrawStaggerDelay`.
+- `apps/client/src/components/TableJuiceOverlay.tsx`: Destello radial perimetral, emblema de impacto y vuelos escalonados desde el mazo a la mano.
+- `apps/client/src/App.tsx` y `apps/client/src/views/GameTableView.tsx`: Integración de `lastEventBatch`, *screen shake* controlado, lanzamiento curvo al descarte con pulso del color activo, *stagger* de nuevas cartas y botón `Audio` / `Sin audio`.
+- `apps/client/src/__tests__/gameFeel.test.ts`: Suite unitaria de clasificación de impactos, *stagger* y hooks `playSfx`.
+
+#### Evidencia de Tests Ejecutados
+- `apps/client`: `npm run typecheck` OK (`0 errores`) · `npm test` (**4 archivos / 16 passed; 0 failed**) · `npm run build` OK (`vite build`, `exit 0`, 2014 módulos transformados en 4.88s).
+
+---
+
+### Avance #06 — Paso 3: Hardening del Servidor Online, Keepalive WebSocket y Deploy Gratuito (Render / Fly.io)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Preparar `crates/server` para producción en nube y red local móvil con SQLite WAL, `/health` conectado a DB, CORS configurable por entorno, apagado limpio, límites y *keepalive* en WebSockets, `Dockerfile` no-root y manifiestos gratuitos de Render y Fly.io.
+
+#### Documentación modular del apartado
+- [`docs/avances/06-hardening-y-deploy-servidor.md`](./avances/06-hardening-y-deploy-servidor.md)
+
+#### Archivos creados y modificados
+- `crates/server/src/db.rs`: `PRAGMA journal_mode = WAL`, `PRAGMA busy_timeout = 5000` y `Database::ping()`.
+- `crates/server/src/lib.rs` y `main.rs`: `build_router_with_cors`, lectura de `CORS_ORIGINS` y `shutdown_signal()` con `with_graceful_shutdown`.
+- `crates/server/src/routes.rs`: `/health` con verificación DB (`ok`/`degraded`), sanitización de errores en endpoints SQLite, límite de frame WebSocket `16 KiB` y ping de servidor cada `25s`.
+- `crates/server/Dockerfile`, `.dockerignore`, `render.yaml` y `fly.toml`: imagen `rust:1-bookworm` → `debian:bookworm-slim` con usuario `appuser`, `HEALTHCHECK` y guías de deploy en Render / Fly.io.
+- `apps/client/src/transport/WebSocketTransport.ts` y `src/__tests__/wsTransport.test.ts`: *keepalive* JSON cliente cada `25s` y tests de normalización `ws://`/`wss://`.
+- `crates/server/src/tests.rs`: aserción `db: "ok"` en `/health` y test `cors_restricted_origins_only_echoes_allowed_origin`.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **10 passed; 0 failed**).
+- `apps/client`: `npm run typecheck` OK (`0 errores`) · `npm test` (**5 archivos / 19 passed; 0 failed**) · `npm run build` OK (`vite build`, `exit 0`, 5.76s).
+
+---
+
+### Avance #07 — Portal Web Full-Stack en Render, PWA e Instalador PC / Android / iOS
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Hacer que `https://uno-mercy-server-osub.onrender.com` sirva directamente la portada visual de **UNO Show 'Em No Mercy**, habilitar instalación PWA e incluir accesos de instalación para **PC (Windows), Android e iOS**, además de corregir la carrera de guardado `persist_match` antes de `GameFinished`.
+
+#### Documentación modular del apartado
+- [`docs/avances/06-hardening-y-deploy-servidor.md`](./avances/06-hardening-y-deploy-servidor.md)
+
+#### Archivos creados y modificados
+- `crates/server/src/routes.rs`, `lib.rs` y `main.rs`: servidor estático SPA seguro (`serve_static_app`) con `STATIC_DIR`, protección contra *path traversal* y `fallback` hacia `index.html`.
+- `crates/server/src/room.rs`: `persist_match` ejecutado antes de transmitir `ServerMessage::GameFinished`.
+- `crates/server/Dockerfile`: build en 3 etapas (`node:22-slim` + `rust:1-bookworm` → `debian:bookworm-slim`) sirviendo `/app/public`.
+- `apps/client/public/uno-icon.svg`, `manifest.webmanifest`, `index.html`: manifiesto PWA, icono vectorial y meta tags iOS/Android.
+- `apps/client/src/utils/storage.ts` y `src/views/GameHubView.tsx`: autodetección de `window.location.origin` / URL Render y panel de instalación **PC · Android · iOS**.
+- `crates/server/src/tests.rs`: nuevo test `static_dir_serves_web_client_and_blocks_traversal`.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **11 passed; 0 failed**).
+- `apps/client`: `npm run typecheck` OK (`0 errores`) · `npm test` (**5 archivos / 19 passed; 0 failed**) · `npm run build` OK (`vite build`, `exit 0`, 5.81s).
+
+---
+
+### Avance #08 — Juego Web Solo vs Bots y Workflow de Instaladores (PC / Android)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Permitir jugar **Solo vs Bots (1–5 bots, 4 dificultades)** directamente desde el navegador web / PWA sin requerir Tauri, limpiar los avisos técnicos de la UI y automatizar la generación de instaladores **Windows (`.exe`/`.msi`)** y **Android (`.apk`)** en GitHub Releases.
+
+#### Documentación modular del apartado
+- [`docs/avances/07-web-solo-bots-e-instaladores.md`](./avances/07-web-solo-bots-e-instaladores.md)
+
+#### Archivos creados y modificados
+- `apps/client/src/transport/soloMatchFlow.ts` y `src/__tests__/soloMatchFlow.test.ts`: helpers puros para distinguir runtime nativo vs web, armar sala privada con bots acotados `[1..5]` y secuencia `fill_with_bots` + `start_game`.
+- `apps/client/src/App.tsx`: flujo automático en web `create_room` → `fill_with_bots` → `start_game` → `table` con *timeout* de seguridad (`15s`) y retorno limpio al Hub al salir.
+- `apps/client/src/views/OfflineSetupView.tsx` y `GameHubView.tsx`: eliminación del aviso `npm run tauri dev` y textos claros para jugar en web/PWA o mediante instaladores nativos.
+- `.github/workflows/release-installers.yml`: pipeline en GitHub Actions para compilar instaladores Windows Tauri, compilar/alinear/firmar APK Android (`aarch64`) y publicarlos en GitHub Releases.
+
+#### Evidencia de Tests Ejecutados
+- `apps/client`: `npm.cmd run typecheck` OK (`0 errores`) · `npm.cmd test` (**6 archivos / 22 passed; 0 failed**) · `npm.cmd run build` OK (`vite build`, `exit 0`, 4.86s).
+- `.github/workflows/release-installers.yml`: validación YAML con Python (`YAML OK`).
+
+---
+
+### Avance #09 — Unificación de Descargas Directas (PC, Android APK, iOS `.mobileconfig` + PWA)
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Unificar la experiencia de descarga directa e instalación sin fricciones para **PC (Windows `.exe`/`.msi`)**, **Android (`.apk`)**, **iOS (`.mobileconfig` + Safari PWA)** y **Web PWA**, con iconos reales, Service Worker y detección automática de plataforma y último Release en GitHub.
+
+#### Documentación modular del apartado
+- [`docs/avances/07-web-solo-bots-e-instaladores.md`](./avances/07-web-solo-bots-e-instaladores.md)
+
+#### Archivos creados y modificados
+- `apps/client/public/icons/icon-{180,192,512}.png`, `src-tauri/icons/icon.{png,ico}`, `public/manifest.webmanifest`, `index.html`, `public/sw.js`, `src/main.tsx` y `public/uno-mercy-ios.mobileconfig`: iconos propios, Service Worker PWA y perfil Apple Web Clip XML válido.
+- `crates/server/src/routes.rs` y `crates/server/src/tests.rs`: soporte MIME `application/x-apple-aspen-config` para `.mobileconfig` y cobertura en test HTTP.
+- `apps/client/src/utils/installers.ts`, `src/__tests__/installers.test.ts` y `src/views/GameHubView.tsx`: detección de dispositivo, consulta segura de GitHub Releases (`/releases/latest`) y panel unificado de 3 tarjetas (**PC**, **Android**, **iOS**) + botón PWA 1 clic.
+- `.github/workflows/release-installers.yml` y `apps/client/src-tauri/gen/android/gradlew`: nombres canónicos (`uno-mercy-windows-setup.{exe,msi}`, `uno-mercy-android-arm64.apk`), resolución `platforms;android-37.0` + enlace `android-37`, `gradlew` con bit ejecutable `100755`, `setup-java@v5` y `publish-release` resiliente adjuntando `uno-mercy-ios.mobileconfig`.
+
+#### Evidencia de Tests Ejecutados
+- `.\scripts\check.ps1`: `cargo fmt --all -- --check` OK · `cargo clippy --workspace --all-targets -- -D warnings` OK (`0 warnings`) · `cargo test --workspace` OK (`game_uno_nomercy`: **16 passed; 0 failed**; `server`: **11 passed; 0 failed**).
+- `apps/client`: `npm.cmd run typecheck` OK (`0 errores`) · `npm.cmd test` (**7 archivos / 25 passed; 0 failed**) · `npm.cmd run build` OK (`vite build`, `exit 0`, 6.12s).
+- Validación YAML/Plist: `YAML_AND_PLIST_OK UNO Show 'Em No Mercy`.
 
 ---
 

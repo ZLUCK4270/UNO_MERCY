@@ -5,6 +5,9 @@ members = [
     "crates/game-uno-nomercy",
     "crates/server",
 ]
+exclude = [
+    "apps/client/src-tauri",
+]
 
 [workspace.package]
 version = "0.1.0"
