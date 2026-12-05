@@ -21,9 +21,9 @@ Se habilitó la experiencia completa tanto desde **navegador web / PWA** como de
   - Al salir de una partida Solo en Web (`exitTable` o retorno al lobby antes de iniciar), limpia la sala y vuelve directamente al Hub principal (`"hub"`).
 - **`apps/client/src/views/OfflineSetupView.tsx` y `GameHubView.tsx`:**
   - `OfflineSetupView.tsx` reemplaza la alerta amarilla de desarrollo por un aviso informativo limpio indicando cuándo la mesa corre en sala privada web vs motor Rust local.
-  - `GameHubView.tsx` actualiza el CTA principal (`Jugar vs Bots (Solo)` en web / `Jugar Offline vs Bots` en Tauri), detecta la plataforma del visitante (`windows` / `android` / `ios`) y unifica el panel de 3 tarjetas con enlaces directos de descarga `.exe`/`.msi`, `.apk`, perfil iOS `.mobileconfig`, botón PWA (`beforeinstallprompt`) y guía Safari.
+  - `GameHubView.tsx` actualiza el CTA principal (`Jugar vs Bots (Solo)` en web / `Jugar Offline vs Bots` en Tauri), detecta la plataforma del visitante (`windows` / `android` / `ios`), muestra botones de descarga directa siempre apuntando a `releases/latest/download/` para `.exe`, `.msi` y `.apk` (sin redirigir nunca a la página HTML de GitHub Releases) y deja la tarjeta de **iOS** en estado **Próximamente**.
 - **`apps/client/src/utils/installers.ts` y `apps/client/src/__tests__/installers.test.ts`:**
-  - Helpers puros para detección de plataforma, formateo de tamaños en MB, parseo de assets `.exe`/`.msi`/`.apk` de `/releases/latest` y manejo seguro de `404` / red sin lanzar excepciones.
+  - Helpers puros para detección de plataforma, formateo de tamaños en MB, enlaces canónicos directos (`getDefaultDirectInstallers()`) inmunes al *rate limit* (`403`) de la API REST de GitHub y enriquecimiento opcional de versión/tamaño vía `/releases/latest`.
 - **Iconos, PWA y soporte iOS (`apps/client/public/` y `crates/server`):**
   - Iconos `icons/icon-180.png`, `icons/icon-192.png`, `icons/icon-512.png`, `src-tauri/icons/icon.{png,ico}`, `manifest.webmanifest`, `sw.js`, registro de Service Worker en `src/main.tsx` y `uno-mercy-ios.mobileconfig`.
   - `crates/server/src/routes.rs` sirve `.mobileconfig` con `Content-Type: application/x-apple-aspen-config`, verificado en `crates/server/src/tests.rs`.
@@ -40,13 +40,14 @@ Se habilitó la experiencia completa tanto desde **navegador web / PWA** como de
   - `cargo test --workspace`: `game_uno_nomercy` (**16 passed; 0 failed**), `server` (**11 passed; 0 failed**, incluyendo `static_dir_serves_web_client_and_blocks_traversal` verificando MIME `application/x-apple-aspen-config`).
 - **`apps/client`:**
   - `npm.cmd run typecheck`: **0 errores**.
-  - `npm.cmd test`: **7 archivos / 25 tests en verde** (`soloMatchFlow.test.ts` (3), `installers.test.ts` (3), `storage.test.ts` (4), `wsTransport.test.ts` (3), `gameUtils.test.ts` (4), `cardPresentation.test.ts` (4), `gameFeel.test.ts` (4)).
-  - `npm.cmd run build`: **`vite build` exitoso (`exit 0`, 6.12s)** generando `dist/` con `icons/icon-{180,192,512}.png`, `sw.js` y `uno-mercy-ios.mobileconfig`.
+  - `npm.cmd test`: **7 archivos / 26 tests en verde** (`soloMatchFlow.test.ts` (3), `installers.test.ts` (4), `storage.test.ts` (4), `wsTransport.test.ts` (3), `gameUtils.test.ts` (4), `cardPresentation.test.ts` (4), `gameFeel.test.ts` (4)).
+  - `npm.cmd run build`: **`vite build` exitoso (`exit 0`, 6.14s)** generando `dist/` con `icons/icon-{180,192,512}.png`, `sw.js` y `uno-mercy-ios.mobileconfig`.
 - **CI YAML y Plist:**
   - Validación con `yaml.safe_load` sobre `.github/workflows/release-installers.yml` y `plistlib.load` sobre `uno-mercy-ios.mobileconfig`: **`YAML_AND_PLIST_OK UNO Show 'Em No Mercy`**.
 
 ## 4. Qué falta hacer
-1. Ejecutar `git push origin Luciano` para que Render redespliegue el portal web con Solo vs Bots, PWA y descargas unificadas.
-2. Ejecutar `git tag v0.1.0` y `git push origin v0.1.0` (o lanzar **Actions → Release Installers → Run workflow**) para publicar `uno-mercy-windows-setup.exe`, `uno-mercy-windows-setup.msi`, `uno-mercy-android-arm64.apk` y `uno-mercy-ios.mobileconfig` en GitHub Releases.
-3. Opcional futuro: configurar secretos de firma Android permanentes (`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASS`) en GitHub Secrets antes de actualizar versiones futuras en dispositivos Android.
-4. Siguiente gran bloque de producto: añadir el segundo juego (**Dominó Clásico** o **Ludo**) al Game Hub sobre `DynBoardGame`.
+1. Ejecutar `git push origin Luciano` para actualizar Render con las descargas directas inmunes a *rate limit* e iOS en modo **Próximamente**.
+2. Confirmar que el último release publicado (`v0.1.1`) completó el job `Build Android APK` en GitHub Actions (si `v0.1.1` se disparó antes del fix `d86113e`, publicar un tag `v0.1.2` o re-ejecutar el workflow con el commit ya subido).
+3. Probar en vivo la descarga directa e instalación real del `.exe` en Windows y del `.apk` en Android (incluyendo **Offline vs Bots** y **Multijugador Online**).
+4. Merge/PR de `Luciano` hacia `main` para dejar `Release Installers` visible en el menú lateral de GitHub Actions.
+5. Implementar soporte nativo/instalador de **iOS** cuando se cuente con macOS + cuenta Apple Developer, y continuar con el **Paso 4** del roadmap (segundo juego: Dominó Clásico o Ludo sobre `DynBoardGame`).
