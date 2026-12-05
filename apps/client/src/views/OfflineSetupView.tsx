@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowLeft, Bot, Globe, Play } from "lucide-react";
+import { ArrowLeft, Bot, Globe, Play, User } from "lucide-react";
 import { isTauriRuntime } from "../transport/GameTransport";
 import type { BotDifficulty } from "../types/game";
 
@@ -64,8 +64,8 @@ export function OfflineSetupView({
   };
 
   return (
-    <div className="tabletop-felt min-h-screen w-full">
-      <div className="mx-auto flex w-full max-w-2xl flex-col gap-5 px-4 py-6 sm:py-10">
+    <div className="tabletop-felt safe-area-shell min-h-screen w-full">
+      <div className="mx-auto flex w-full max-w-2xl flex-col gap-4 px-3.5 py-4 sm:gap-5 sm:px-4 sm:py-10">
         <button
           type="button"
           onClick={onBack}
@@ -75,7 +75,7 @@ export function OfflineSetupView({
           Volver al Hub
         </button>
 
-        <div className="arcade-panel rounded-3xl p-6">
+        <div className="arcade-panel rounded-3xl p-4 sm:p-6">
           <div className="flex items-center gap-3">
             <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-uno-green/60 bg-[#10261A] text-uno-green">
               <Bot className="h-6 w-6" />
@@ -164,6 +164,37 @@ export function OfflineSetupView({
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Seat preview */}
+          <div className="mt-5 rounded-2xl border border-arcade-bevel bg-arcade-panelInset p-3.5">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-arcade-inkMuted">
+              Mesa Previa ({botCount + 1} asientos)
+            </p>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <span className="inline-flex items-center gap-1.5 rounded-xl border border-uno-green/60 bg-[#10261A] px-2.5 py-1 text-xs font-bold text-arcade-ink">
+                <User className="h-3.5 w-3.5 text-uno-green" />
+                {playerName.trim() || "Jugador"}
+              </span>
+              {Array.from({ length: botCount }).map((_, idx) => (
+                <span
+                  key={idx}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-arcade-bevel bg-arcade-panel px-2.5 py-1 text-xs font-semibold text-arcade-inkMuted"
+                >
+                  <Bot
+                    className={[
+                      "h-3.5 w-3.5",
+                      difficulty === "ruthless" || difficulty === "hard"
+                        ? "text-uno-red"
+                        : difficulty === "normal"
+                          ? "text-uno-yellow"
+                          : "text-uno-blue",
+                    ].join(" ")}
+                  />
+                  Bot-{idx + 1}
+                </span>
+              ))}
             </div>
           </div>
 

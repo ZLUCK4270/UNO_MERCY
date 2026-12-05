@@ -1,6 +1,6 @@
 # Apartado: Mesa, HUD y Diseño Responsive
 
-- **Estado:** Listo (Fase 3 completada y corregida)
+- **Estado:** Listo (Fase 3 + optimización móvil cero-scroll e insets Android)
 - **Última actualización:** 2026-12-04
 
 ## 1. Qué se hizo
@@ -20,13 +20,16 @@
   - Contenedor ampliado a `max-w-[1440px]` con grilla `lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)_minmax(270px,320px)]`.
   - Aro direccional SVG centrado mediante un wrapper `flex items-center justify-center` (evitando el conflicto entre `-translate-x-1/2` y la rotación animada de Framer Motion).
   - Panel derecho con nombre real del jugador activo, métricas tabulares (`Jugables`, `En pie`), botón de robo continuo, botones de `CallUno` / `CatchUno` y mensajes de castigo.
-- **`apps/client/src/components/RulesModal.tsx`:** Actualizado con las reglas oficiales de **Robar hasta poder jugar** y **Cantar ¡UNO! (+2)**.
+- **`apps/client/src/views/GameTableView.tsx` y `src/components/PlayerBadge.tsx` (Layout Móvil Cero-Scroll):**
+  - Viewport bloqueado en `h-[100dvh] overflow-hidden` con `.safe-area-shell` para evitar scroll vertical en Android/móvil: **Oponentes compactos + Arena central (`size="sm"` `< sm`, cabecera `+N Mínimo` en `z-20`) + Franja de turno/acciones rápida + Mano en abanico** visibles al mismo tiempo en una sola pantalla.
+  - Historial **Últimas jugadas** movido a un *ticker* táctil de 1 línea + modal deslizante (`Jugadas`) en `< lg`, manteniendo las 3 columnas completas en escritorio (`lg:`).
+- **`apps/client/src-tauri/gen/android/.../MainActivity.kt` y `src/index.css`:** Ajuste real de `WindowInsetsCompat` (`systemBars() | displayCutout()`) y barras oscuras (`#090D11`) para evitar superposición con el reloj/Wi-Fi en Android.
 
 ## 3. Resultados y verificación
-- `npm run typecheck` (`apps/client`): **0 errores**.
-- `npm test` (`apps/client`): **3 archivos / 12 tests en verde** (verifica distribución sin solapamiento en 6 cartas, compresión a 24 cartas en 960px y activación de scroll en mobile 340px).
-- `npm run build` (`apps/client`): **Build Vite exitoso (`exit 0`)**.
+- `npm.cmd run typecheck` (`apps/client`): **0 errores**.
+- `npm.cmd test` (`apps/client`): **8 archivos / 27 tests en verde** (incluye distribución sin solapamiento, compresión de abanico, scroll horizontal, *game feel* y contexto de arranque).
+- `npm.cmd run build` (`apps/client`): **Build Vite exitoso (`exit 0`, 5.91s)**.
 - Revisión `git diff`: todos los cambios de UI permanecieron desacoplados del motor Rust y del transporte Tauri/WebSocket.
 
 ## 4. Qué falta hacer
-- **Fase 4:** *screen shake* controlado en impactos `+6` / `+10` / Mercy KO, escalonamiento (*stagger*) al robar múltiples cartas en "Robar hasta poder jugar" o Ruleta, y hooks de sonido.
+- Compilar nuevo APK (`v0.1.2`) y probar en vivo en celular Android los márgenes de barra de estado y la mesa sin scroll vertical.

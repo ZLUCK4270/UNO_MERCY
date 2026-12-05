@@ -22,6 +22,7 @@ import {
   type UnoEvent,
   type UnoPlayerView,
 } from "./types/game";
+import { isStandalonePwa, shouldStartOnDownloadPortal } from "./utils/appContext";
 import {
   clearReconnectSession,
   loadPlayerName,
@@ -34,13 +35,20 @@ import {
 } from "./utils/storage";
 import { GameHubView } from "./views/GameHubView";
 import { GameTableView } from "./views/GameTableView";
+import { LandingPortalView } from "./views/LandingPortalView";
 import { OfflineSetupView } from "./views/OfflineSetupView";
 import { OnlineLobbyView } from "./views/OnlineLobbyView";
 
-type Screen = "hub" | "offline-setup" | "online-lobby" | "table";
+type Screen = "portal" | "hub" | "offline-setup" | "online-lobby" | "table";
 
 export default function App() {
-  const [screen, setScreen] = useState<Screen>("hub");
+  const showPortalByDefault = shouldStartOnDownloadPortal(
+    isTauriRuntime(),
+    isStandalonePwa()
+  );
+  const [screen, setScreen] = useState<Screen>(() =>
+    showPortalByDefault ? "portal" : "hub"
+  );
   const [mode, setMode] = useState<"offline" | "online">("offline");
   const [playerName, setPlayerName] = useState(() => loadPlayerName());
   const [serverUrl, setServerUrl] = useState(() => loadServerUrl());
@@ -511,6 +519,16 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full">
+      {screen === "portal" && (
+        <LandingPortalView
+          onEnterWebApp={() => {
+            screenRef.current = "hub";
+            setScreen("hub");
+          }}
+          onOpenRules={() => setRulesOpen(true)}
+        />
+      )}
+
       {screen === "hub" && (
         <GameHubView
           playerName={playerName}
@@ -518,10 +536,19 @@ export default function App() {
           serverUrl={serverUrl}
           onSelectOffline={() => {
             setError(null);
+            screenRef.current = "offline-setup";
             setScreen("offline-setup");
           }}
           onSelectOnline={enterOnlineLobby}
           onOpenRules={() => setRulesOpen(true)}
+          onOpenDownloads={
+            showPortalByDefault
+              ? () => {
+                  screenRef.current = "portal";
+                  setScreen("portal");
+                }
+              : undefined
+          }
         />
       )}
 

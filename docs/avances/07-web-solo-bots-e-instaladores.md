@@ -21,7 +21,11 @@ Se habilitó la experiencia completa tanto desde **navegador web / PWA** como de
   - Al salir de una partida Solo en Web (`exitTable` o retorno al lobby antes de iniciar), limpia la sala y vuelve directamente al Hub principal (`"hub"`).
 - **`apps/client/src/views/OfflineSetupView.tsx` y `GameHubView.tsx`:**
   - `OfflineSetupView.tsx` reemplaza la alerta amarilla de desarrollo por un aviso informativo limpio indicando cuándo la mesa corre en sala privada web vs motor Rust local.
-  - `GameHubView.tsx` actualiza el CTA principal (`Jugar vs Bots (Solo)` en web / `Jugar Offline vs Bots` en Tauri), detecta la plataforma del visitante (`windows` / `android` / `ios`), muestra botones de descarga directa siempre apuntando a `releases/latest/download/` para `.exe`, `.msi` y `.apk` (sin redirigir nunca a la página HTML de GitHub Releases) y deja la tarjeta de **iOS** en estado **Próximamente**.
+- **`apps/client/src/views/LandingPortalView.tsx`, `src/utils/appContext.ts` y `src/App.tsx`:**
+  - `shouldStartOnDownloadPortal(inTauri, standalonePwa)` separa el flujo: los navegadores web abren la portada `LandingPortalView` (presentación + descargas directas PC `.exe`/`.msi`, Android `.apk`, iOS Próximamente + botón **"Jugar Ahora en la Web"**), mientras que las apps instaladas (PC Tauri, Android APK y PWA standalone) entran directo a `GameHubView` sin tarjetas de descarga redundantes.
+- **`apps/client/src/views/GameHubView.tsx`, `OfflineSetupView.tsx` y `OnlineLobbyView.tsx`:**
+  - `GameHubView.tsx` se limpia de tarjetas de descarga, incorpora navegación por pestañas en móvil (`Jugar` · `Ranking` · `Historial`) para eliminar el scroll largo y mantiene la vista completa de escritorio en `lg:`.
+  - `OfflineSetupView.tsx` añade la vista previa visual **Mesa Previa** (`Jugador + 1..5 Bots` según dificultad); `OnlineLobbyView.tsx` oculta la URL avanzada en un botón **Servidor / LAN** desplegable para priorizar **Crear Sala**, **Unirse por Código** y **Salas Públicas**.
 - **`apps/client/src/utils/installers.ts` y `apps/client/src/__tests__/installers.test.ts`:**
   - Helpers puros para detección de plataforma, formateo de tamaños en MB, enlaces canónicos directos (`getDefaultDirectInstallers()`) inmunes al *rate limit* (`403`) de la API REST de GitHub y enriquecimiento opcional de versión/tamaño vía `/releases/latest`.
 - **Iconos, PWA y soporte iOS (`apps/client/public/` y `crates/server`):**
@@ -40,8 +44,8 @@ Se habilitó la experiencia completa tanto desde **navegador web / PWA** como de
   - `cargo test --workspace`: `game_uno_nomercy` (**16 passed; 0 failed**), `server` (**11 passed; 0 failed**, incluyendo `static_dir_serves_web_client_and_blocks_traversal` verificando MIME `application/x-apple-aspen-config`).
 - **`apps/client`:**
   - `npm.cmd run typecheck`: **0 errores**.
-  - `npm.cmd test`: **7 archivos / 26 tests en verde** (`soloMatchFlow.test.ts` (3), `installers.test.ts` (4), `storage.test.ts` (4), `wsTransport.test.ts` (3), `gameUtils.test.ts` (4), `cardPresentation.test.ts` (4), `gameFeel.test.ts` (4)).
-  - `npm.cmd run build`: **`vite build` exitoso (`exit 0`, 6.14s)** generando `dist/` con `icons/icon-{180,192,512}.png`, `sw.js` y `uno-mercy-ios.mobileconfig`.
+  - `npm.cmd test`: **8 archivos / 27 tests en verde** (`appContext.test.ts` (1), `soloMatchFlow.test.ts` (3), `installers.test.ts` (4), `storage.test.ts` (4), `wsTransport.test.ts` (3), `gameUtils.test.ts` (4), `cardPresentation.test.ts` (4), `gameFeel.test.ts` (4)).
+  - `npm.cmd run build`: **`vite build` exitoso (`exit 0`, 5.91s)** generando `dist/` con `icons/icon-{180,192,512}.png` y `sw.js`.
 - **CI YAML y Plist:**
   - Validación con `yaml.safe_load` sobre `.github/workflows/release-installers.yml` y `plistlib.load` sobre `uno-mercy-ios.mobileconfig`: **`YAML_AND_PLIST_OK UNO Show 'Em No Mercy`**.
 

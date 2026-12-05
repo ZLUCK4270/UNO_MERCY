@@ -9,6 +9,7 @@ import {
   Play,
   Plus,
   RefreshCw,
+  Settings,
   Trash2,
   Users,
 } from "lucide-react";
@@ -65,6 +66,7 @@ export function OnlineLobbyView({
   const [maxPlayers, setMaxPlayers] = useState(4);
   const [botDifficulty, setBotDifficulty] = useState<BotDifficulty>("normal");
   const [copied, setCopied] = useState(false);
+  const [showServerConfig, setShowServerConfig] = useState(false);
 
   const isHost =
     room !== null &&
@@ -82,9 +84,9 @@ export function OnlineLobbyView({
   };
 
   return (
-    <div className="tabletop-felt min-h-screen w-full">
-      <div className="mx-auto flex w-full max-w-4xl flex-col gap-5 px-4 py-6 sm:py-8">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="tabletop-felt safe-area-shell min-h-screen w-full">
+      <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3.5 py-4 sm:gap-5 sm:px-4 sm:py-8">
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={room ? onLeaveRoom : onBack}
@@ -94,20 +96,32 @@ export function OnlineLobbyView({
             {room ? "Salir de la sala" : "Volver al Hub"}
           </button>
 
-          <div className="arcade-panel flex items-center gap-2 rounded-2xl px-3 py-1.5 text-xs">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                connected ? "bg-uno-green" : "bg-uno-red"
-              }`}
-            />
-            <span className="font-bold text-arcade-ink">
-              {connected ? "Conectado vía WebSocket" : "Desconectado"}
-            </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {!room && (
+              <button
+                type="button"
+                onClick={() => setShowServerConfig((v) => !v)}
+                className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold text-arcade-inkMuted transition hover:border-arcade-bevelStrong hover:text-arcade-ink"
+              >
+                <Settings className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Servidor / LAN</span>
+              </button>
+            )}
+            <div className="arcade-panel flex items-center gap-2 rounded-2xl px-3 py-1.5 text-xs">
+              <span
+                className={`h-2.5 w-2.5 rounded-full ${
+                  connected ? "bg-uno-green" : "bg-uno-red"
+                }`}
+              />
+              <span className="font-bold text-arcade-ink">
+                {connected ? "Conectado" : "Desconectado"}
+              </span>
+            </div>
           </div>
         </div>
 
-        {/* Server URL Bar */}
-        {!room && (
+        {/* Collapsible Server URL Bar (advanced / LAN override) */}
+        {!room && showServerConfig && (
           <div className="arcade-panel flex flex-col gap-2 rounded-3xl p-4 sm:flex-row sm:items-center">
             <label className="text-xs font-extrabold uppercase tracking-wider text-arcade-inkMuted">
               Servidor:

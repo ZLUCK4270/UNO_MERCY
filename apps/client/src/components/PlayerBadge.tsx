@@ -47,8 +47,10 @@ export function PlayerBadge({
       }
       transition={{ type: "spring", stiffness: 380, damping: 28 }}
       className={[
-        "relative flex min-w-0 flex-col gap-1 rounded-2xl border px-3.5 py-2.5 shadow-arcade-panel",
-        compact ? "w-[152px] shrink-0 sm:w-[176px] lg:w-[196px]" : "w-full",
+        "relative flex min-w-0 flex-col rounded-2xl border shadow-arcade-panel",
+        compact
+          ? "w-[116px] shrink-0 gap-0.5 px-2.5 py-1.5 sm:w-[176px] sm:gap-1 sm:px-3.5 sm:py-2.5 lg:w-[196px]"
+          : "w-full gap-1 px-3.5 py-2.5",
         player.eliminated
           ? "border-[#222B35] bg-[#0B0F14] opacity-60"
           : danger
@@ -101,9 +103,14 @@ export function PlayerBadge({
         )}
       </div>
 
-      {/* Mini hidden card fan for opponents */}
+      {/* Mini hidden card fan for opponents (hidden on < sm when compact to save vertical space) */}
       {!isViewer && !player.eliminated && visibleBackCards > 0 && (
-        <div className="flex items-center justify-between gap-2 py-0.5">
+        <div
+          className={[
+            "items-center justify-between gap-2 py-0.5",
+            compact ? "hidden sm:flex" : "flex",
+          ].join(" ")}
+        >
           <div className="flex items-center pl-1" aria-hidden="true">
             {Array.from({ length: visibleBackCards }).map((_, idx) => {
               const mid = (visibleBackCards - 1) / 2;

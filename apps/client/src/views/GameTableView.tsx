@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
-import { BookOpen, LogOut, RefreshCw, Volume2, VolumeX, WifiOff } from "lucide-react";
+import { BookOpen, History, LogOut, RefreshCw, Volume2, VolumeX, WifiOff, X } from "lucide-react";
 import { ColorPickerModal } from "../components/ColorPickerModal";
 import { EventFeed, type FeedItem } from "../components/EventFeed";
 import { PlayerBadge } from "../components/PlayerBadge";
@@ -116,6 +116,7 @@ export function GameTableView({
   } | null>(null);
   const [flightBurst, setFlightBurst] = useState<FlightBurst | null>(null);
   const [lastPlayedByViewer, setLastPlayedByViewer] = useState(false);
+  const [mobileFeedOpen, setMobileFeedOpen] = useState(false);
 
   const deckRef = useRef<HTMLButtonElement | null>(null);
   const handContainerRef = useRef<HTMLDivElement | null>(null);
@@ -315,7 +316,8 @@ export function GameTableView({
 
   const hasTension = view.pending_draw > 0;
   const ringStroke = RING_STROKE[view.active_color];
-  const fanCardSize = isCompact && handEntries.length > 9 ? "sm" : "md";
+  const pileCardSize = isCompact ? "sm" : "md";
+  const fanCardSize = isCompact && handEntries.length > 7 ? "sm" : "md";
   const fanCardWidth =
     fanCardSize === "sm" ? 56 : isCompact ? 80 : 96;
   const needsHandScroll = handNeedsHorizontalScroll(
@@ -326,7 +328,7 @@ export function GameTableView({
   );
 
   return (
-    <div className="tabletop-felt relative flex min-h-[100dvh] w-full flex-col justify-between overflow-x-hidden lg:h-[100dvh] lg:overflow-hidden">
+    <div className="tabletop-felt safe-area-shell relative flex h-[100dvh] w-full flex-col justify-between overflow-hidden">
       {/* Controlled overhead active-color ambient light & stack-tension perimeter */}
       <div
         className="pointer-events-none fixed inset-0 transition-opacity duration-300"
@@ -360,16 +362,16 @@ export function GameTableView({
             : { x: 0, y: 0 }
         }
         transition={{ duration: 0.34, ease: "easeOut" }}
-        className="relative z-10 mx-auto flex min-h-[100dvh] w-full max-w-[1440px] flex-col justify-between gap-3 px-3 py-2.5 sm:px-6 sm:py-3.5 lg:h-full lg:min-h-0"
+        className="relative z-10 mx-auto flex h-full min-h-0 w-full max-w-[1440px] flex-col justify-between gap-2 px-2.5 py-2 sm:gap-3 sm:px-6 sm:py-3.5"
       >
         {/* Top Bar + Opponents */}
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="arcade-panel rounded-xl px-3 py-1.5 text-[11px] font-extrabold uppercase tracking-wider text-arcade-ink">
-                {mode === "offline" ? "Offline vs IA" : "Online en Vivo"}
+        <div className="flex shrink-0 flex-col gap-2 sm:gap-3">
+          <div className="flex items-center justify-between gap-1.5 sm:gap-2">
+            <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+              <span className="arcade-panel truncate rounded-xl px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-wider text-arcade-ink sm:px-3 sm:py-1.5 sm:text-[11px]">
+                {mode === "offline" ? "Offline vs IA" : "Online"}
               </span>
-              <span className="arcade-panel num-tabular rounded-xl px-3 py-1.5 text-xs font-bold text-arcade-inkMuted">
+              <span className="arcade-panel num-tabular rounded-xl px-2.5 py-1 text-[11px] font-bold text-arcade-inkMuted sm:px-3 sm:py-1.5 sm:text-xs">
                 Mazo: <strong className="text-arcade-ink">{view.draw_pile_count}</strong>
               </span>
               <span className="arcade-panel num-tabular hidden rounded-xl px-3 py-1.5 text-xs font-bold text-arcade-inkMuted sm:inline-flex">
@@ -377,13 +379,22 @@ export function GameTableView({
               </span>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileFeedOpen(true)}
+                aria-label="Ver historial de jugadas"
+                className="arcade-panel inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-[11px] font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong lg:hidden"
+              >
+                <History className="h-3.5 w-3.5 text-uno-blue" />
+                <span className="num-tabular">{feed.length}</span>
+              </button>
               <button
                 type="button"
                 onClick={toggleSfxMute}
                 aria-label={sfxMuted ? "Activar efectos de sonido" : "Silenciar efectos de sonido"}
                 title={sfxMuted ? "Sonido silenciado" : "Sonido activo"}
-                className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong"
+                className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong sm:px-3 sm:py-1.5"
               >
                 {sfxMuted ? (
                   <VolumeX className="h-3.5 w-3.5 text-arcade-inkMuted" />
@@ -398,19 +409,21 @@ export function GameTableView({
                 <button
                   type="button"
                   onClick={onOpenRules}
-                  className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong"
+                  aria-label="Reglas"
+                  className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong sm:px-3.5 sm:py-1.5"
                 >
                   <BookOpen className="h-3.5 w-3.5" />
-                  Reglas
+                  <span className="hidden sm:inline">Reglas</span>
                 </button>
               )}
               <button
                 type="button"
                 onClick={onExit}
-                className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong"
+                aria-label="Salir"
+                className="arcade-panel inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1 text-xs font-extrabold text-arcade-ink transition hover:border-arcade-bevelStrong sm:px-3.5 sm:py-1.5"
               >
                 <LogOut className="h-3.5 w-3.5" />
-                Salir
+                <span className="hidden sm:inline">Salir</span>
               </button>
             </div>
           </div>
@@ -473,13 +486,13 @@ export function GameTableView({
         </AnimatePresence>
 
         {/* Center Tabletop Arena */}
-        <div className="flex min-h-0 flex-1 items-center">
-          <div className="grid w-full grid-cols-1 items-stretch gap-4 lg:h-full lg:max-h-[380px] lg:min-h-[300px] lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)_minmax(270px,320px)]">
-            <div className="order-2 min-h-0 min-w-0 lg:order-1">
+        <div className="flex min-h-0 flex-1 items-stretch lg:items-center">
+          <div className="grid h-full w-full grid-cols-1 items-stretch gap-2.5 lg:max-h-[380px] lg:min-h-[300px] lg:grid-cols-[minmax(320px,380px)_minmax(0,1fr)_minmax(270px,320px)] lg:gap-4">
+            <div className="order-2 hidden min-h-0 min-w-0 lg:order-1 lg:block">
               <EventFeed items={feed} />
             </div>
 
-            <div className="arcade-panel order-1 relative flex min-w-0 flex-col items-center justify-center gap-4 overflow-hidden rounded-3xl p-5 sm:p-6 lg:order-2">
+            <div className="arcade-panel order-1 relative flex h-full min-h-0 min-w-0 flex-col items-center justify-between gap-2 overflow-hidden rounded-3xl px-3.5 py-3 sm:justify-center sm:gap-4 sm:p-6 lg:order-2">
               {/* Animated Directional Ring centered cleanly around piles */}
               <div
                 className="pointer-events-none absolute inset-0 flex items-center justify-center"
@@ -519,51 +532,52 @@ export function GameTableView({
                 </motion.svg>
               </div>
 
-            {/* Active Color & Direction HUD */}
-            <div className="relative z-10 flex flex-wrap items-center justify-center gap-2">
-              <span
-                className={[
-                  "rounded-xl border-2 px-3.5 py-1 font-display text-xs font-black uppercase tracking-wider shadow-[0_3px_0_#090D11]",
-                  ACTIVE_COLOR_PILL[view.active_color],
-                ].join(" ")}
-              >
-                Color: {COLOR_LABELS_ES[view.active_color]}
-              </span>
-              <span className="rounded-xl border border-arcade-bevel bg-arcade-panelInset px-3 py-1 text-xs font-bold text-arcade-inkMuted">
-                {view.direction === "clockwise" ? "Sentido Horario" : "Antihorario"}
-              </span>
+            {/* Active Color & Direction + Stacking Tension Header */}
+            <div className="relative z-20 flex shrink-0 flex-col items-center gap-1.5 sm:gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2">
+                <span
+                  className={[
+                    "rounded-xl border-2 px-3 py-0.5 font-display text-[11px] font-black uppercase tracking-wider shadow-[0_3px_0_#090D11] sm:px-3.5 sm:py-1 sm:text-xs",
+                    ACTIVE_COLOR_PILL[view.active_color],
+                  ].join(" ")}
+                >
+                  Color: {COLOR_LABELS_ES[view.active_color]}
+                </span>
+                <span className="rounded-xl border border-arcade-bevel bg-arcade-panelInset px-2.5 py-0.5 text-[11px] font-bold text-arcade-inkMuted sm:px-3 sm:py-1 sm:text-xs">
+                  {view.direction === "clockwise" ? "Sentido Horario" : "Antihorario"}
+                </span>
+              </div>
+
+              <AnimatePresence>
+                {view.pending_draw > 0 && (
+                  <motion.div
+                    initial={{ scale: 0.85, opacity: 0 }}
+                    animate={{ scale: [1, 1.04, 1], opacity: 1 }}
+                    exit={{ scale: 0.85, opacity: 0 }}
+                    transition={{
+                      scale: { repeat: Infinity, duration: 1.2 },
+                      opacity: { duration: 0.15 },
+                    }}
+                    className="flex items-center gap-2 rounded-xl border-2 border-uno-red bg-[#281016] px-3 py-1 shadow-[0_3px_0_#090D11] sm:gap-2.5 sm:rounded-2xl sm:px-4 sm:py-2 sm:shadow-[0_4px_0_#090D11]"
+                  >
+                    <StackDangerIcon className="h-4 w-4 text-uno-red sm:h-5 sm:w-5" />
+                    <div className="flex items-baseline gap-2">
+                      <span className="num-tabular font-display text-sm font-black text-[#F6F4EC] sm:text-lg">
+                        +{view.pending_draw}
+                      </span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider text-uno-yellow sm:text-[11px]">
+                        Mínimo +{view.min_stack_value}
+                      </span>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
-            {/* Stacking Tension Crest */}
-            <AnimatePresence>
-              {view.pending_draw > 0 && (
-                <motion.div
-                  initial={{ scale: 0.85, opacity: 0 }}
-                  animate={{ scale: [1, 1.04, 1], opacity: 1 }}
-                  exit={{ scale: 0.85, opacity: 0 }}
-                  transition={{
-                    scale: { repeat: Infinity, duration: 1.2 },
-                    opacity: { duration: 0.15 },
-                  }}
-                  className="relative z-10 flex items-center gap-2.5 rounded-2xl border-2 border-uno-red bg-[#281016] px-4 py-2 shadow-[0_4px_0_#090D11]"
-                >
-                  <StackDangerIcon className="h-5 w-5 text-uno-red" />
-                  <div className="flex items-baseline gap-2">
-                    <span className="num-tabular font-display text-lg font-black text-[#F6F4EC]">
-                      +{view.pending_draw}
-                    </span>
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-uno-yellow">
-                      Mínimo +{view.min_stack_value}
-                    </span>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-
             {/* Draw Deck & Organic Discard Stack */}
-            <div className="relative z-10 flex items-center justify-center gap-8 py-1 sm:gap-10">
+            <div className="relative z-10 flex shrink-0 items-center justify-center gap-6 py-0.5 sm:gap-10 sm:py-1">
               {/* Physical Stacked Draw Pile */}
-              <div className="flex flex-col items-center gap-2">
+              <div className="flex flex-col items-center gap-1 sm:gap-2">
                 <motion.button
                   ref={deckRef}
                   type="button"
@@ -586,10 +600,10 @@ export function GameTableView({
                   ].join(" ")}
                 >
                   <div className="pointer-events-none absolute -left-1 top-1 opacity-75">
-                    <UnoCardBack size="md" />
+                    <UnoCardBack size={pileCardSize} />
                   </div>
                   <div className="pointer-events-none absolute left-1 -top-1 opacity-90">
-                    <UnoCardBack size="md" />
+                    <UnoCardBack size={pileCardSize} />
                   </div>
                   <div
                     className={[
@@ -599,17 +613,17 @@ export function GameTableView({
                         : "",
                     ].join(" ")}
                   >
-                    <UnoCardBack size="md" />
+                    <UnoCardBack size={pileCardSize} />
                   </div>
                 </motion.button>
-                <span className="num-tabular rounded-lg border border-arcade-bevel bg-arcade-panelInset px-2.5 py-0.5 text-[11px] font-extrabold text-arcade-inkMuted">
+                <span className="num-tabular rounded-lg border border-arcade-bevel bg-arcade-panelInset px-2 py-0.5 text-[10px] font-extrabold text-arcade-inkMuted sm:px-2.5 sm:text-[11px]">
                   {canDraw ? "Robar hasta jugar" : `Mazo ${view.draw_pile_count}`}
                 </span>
               </div>
 
               {/* Organic Discard Pile */}
-              <div className="flex flex-col items-center gap-2">
-                <div className="relative flex h-[116px] w-[84px] items-center justify-center sm:h-[138px] sm:w-[100px]">
+              <div className="flex flex-col items-center gap-1 sm:gap-2">
+                <div className="relative flex h-[84px] w-[58px] items-center justify-center sm:h-[138px] sm:w-[100px]">
                   {lowerDiscardCards.map((entry) => {
                     const pose = deterministicDiscardPose(
                       entry.seq,
@@ -623,7 +637,7 @@ export function GameTableView({
                           transform: `translate(${pose.offsetX}px, ${pose.offsetY}px) rotate(${pose.rotateDeg}deg)`,
                         }}
                       >
-                        <UnoCard card={entry.card} size="md" />
+                        <UnoCard card={entry.card} size={pileCardSize} />
                       </div>
                     );
                   })}
@@ -647,9 +661,15 @@ export function GameTableView({
                         ? { opacity: 0.6 }
                         : {
                             scale: 0.9,
-                            x: lastPlayedByViewer ? -14 : 14,
-                            y: lastPlayedByViewer ? 96 : -78,
-                            rotate: topPose.rotateDeg + (lastPlayedByViewer ? -12 : 10),
+                            x: lastPlayedByViewer ? -10 : 10,
+                            y: isCompact
+                              ? lastPlayedByViewer
+                                ? 38
+                                : -24
+                              : lastPlayedByViewer
+                                ? 96
+                                : -78,
+                            rotate: topPose.rotateDeg + (lastPlayedByViewer ? -10 : 8),
                           }
                     }
                     animate={{
@@ -667,14 +687,28 @@ export function GameTableView({
                     }}
                     className="relative z-10"
                   >
-                    <UnoCard card={view.top_card} size="md" />
+                    <UnoCard card={view.top_card} size={pileCardSize} />
                   </motion.div>
                 </div>
-                <span className="num-tabular rounded-lg border border-arcade-bevel bg-arcade-panelInset px-2.5 py-0.5 text-[11px] font-extrabold text-arcade-inkMuted">
+                <span className="num-tabular rounded-lg border border-arcade-bevel bg-arcade-panelInset px-2 py-0.5 text-[10px] font-extrabold text-arcade-inkMuted sm:px-2.5 sm:text-[11px]">
                   Descarte: {view.discard_pile_count}
                 </span>
               </div>
             </div>
+
+            {/* 1-Line Mobile Event Ticker (tap to open full log) */}
+            <button
+              type="button"
+              onClick={() => setMobileFeedOpen(true)}
+              className="relative z-20 flex w-full items-center justify-between gap-2 rounded-xl border border-arcade-bevel bg-arcade-panelInset px-3 py-1 text-left text-[11px] text-arcade-inkMuted lg:hidden"
+            >
+              <span className="truncate font-semibold text-arcade-ink">
+                {feed[0]?.text ?? "Partida iniciada — esperando jugada"}
+              </span>
+              <span className="shrink-0 font-display text-[10px] font-black uppercase text-uno-blue">
+                Ver ({feed.length})
+              </span>
+            </button>
 
             {canAcceptPenalty && (
               <motion.button
@@ -682,15 +716,15 @@ export function GameTableView({
                 whileHover={{ y: -2 }}
                 whileTap={{ y: 1 }}
                 onClick={() => void onAction({ type: "accept_penalty" })}
-                className="relative z-10 w-full rounded-2xl bg-uno-red py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_4px_0_#8F1120] transition hover:brightness-110"
+                className="relative z-20 hidden w-full rounded-2xl bg-uno-red py-2.5 font-display text-xs font-black uppercase tracking-wide text-[#F6F4EC] shadow-[0_4px_0_#8F1120] transition hover:brightness-110 lg:block"
               >
                 Aceptar castigo (+{view.pending_draw} cartas)
               </motion.button>
             )}
           </div>
 
-          {/* Self Status + Turn Prompt */}
-          <div className="order-3 flex min-h-0 min-w-0 flex-col justify-between gap-3">
+          {/* Desktop Self Status + Turn Prompt */}
+          <div className="order-3 hidden min-h-0 min-w-0 flex-col justify-between gap-3 lg:flex">
             {selfPlayer && (
               <PlayerBadge
                 player={selfPlayer}
@@ -786,14 +820,77 @@ export function GameTableView({
           </div>
         </div>
 
+        {/* Mobile Inline Turn & Quick Action Strip (< lg) */}
+        <div className="flex shrink-0 flex-col gap-1.5 lg:hidden">
+          <div
+            className={[
+              "arcade-panel flex flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2",
+              isMyTurn ? "border-uno-yellow bg-[#252010]" : "",
+            ].join(" ")}
+          >
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-display text-[11px] font-black uppercase tracking-wide text-arcade-ink">
+                {isMyTurn
+                  ? view.pending_draw > 0
+                    ? `Apila +${view.min_stack_value} o acepta`
+                    : "Es tu turno — Juega o roba"
+                  : `Turno de ${currentTurnPlayerName}`}
+              </p>
+              <p className="num-tabular text-[10px] font-semibold text-arcade-inkMuted">
+                En pie {alivePlayersCount}/{view.players.length} · Tus cartas:{" "}
+                <strong className="text-arcade-ink">{view.my_hand.length}</strong>/{view.mercy_limit}
+              </p>
+            </div>
+
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              {canAcceptPenalty && (
+                <button
+                  type="button"
+                  onClick={() => void onAction({ type: "accept_penalty" })}
+                  className="rounded-xl bg-uno-red px-3 py-1.5 font-display text-[11px] font-black uppercase text-[#F6F4EC] shadow-[0_2px_0_#8F1120] active:translate-y-[1px]"
+                >
+                  Aceptar +{view.pending_draw}
+                </button>
+              )}
+              {canDraw && (
+                <button
+                  type="button"
+                  onClick={() => void onAction({ type: "draw_card" })}
+                  className="rounded-xl bg-uno-yellow px-3 py-1.5 font-display text-[11px] font-black uppercase text-[#1C1606] shadow-[0_2px_0_#B37D00] active:translate-y-[1px]"
+                >
+                  Robar
+                </button>
+              )}
+              {catchableTargets.slice(0, 1).map((target) => (
+                <button
+                  key={target.id}
+                  type="button"
+                  onClick={() =>
+                    void onAction({ type: "catch_uno", target: target.id })
+                  }
+                  className="rounded-xl border border-uno-red bg-[#281016] px-2.5 py-1.5 font-display text-[10px] font-black uppercase text-uno-yellow active:translate-y-[1px]"
+                >
+                  ¡Atrapar {target.name}!
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {error && (
+            <div className="rounded-xl border border-uno-red bg-[#281016] px-3 py-1.5 text-[11px] font-semibold text-[#F6F4EC]">
+              {error}
+            </div>
+          )}
+        </div>
+
         {/* Bottom Dynamic Fan Hand */}
-        <section className="arcade-panel min-w-0 shrink-0 overflow-visible rounded-3xl px-3 pb-3.5 pt-2.5 sm:px-5 sm:pb-4">
-          <div className="mb-1 flex flex-wrap items-center justify-between gap-2 px-1">
-            <span className="text-xs font-extrabold uppercase tracking-wider text-arcade-inkMuted">
+        <section className="arcade-panel min-w-0 shrink-0 overflow-visible rounded-3xl px-2.5 pb-2 pt-1.5 sm:px-5 sm:pb-4 sm:pt-2.5">
+          <div className="mb-0.5 flex flex-wrap items-center justify-between gap-1.5 px-1 sm:mb-1 sm:gap-2">
+            <span className="text-[11px] font-extrabold uppercase tracking-wider text-arcade-inkMuted sm:text-xs">
               Tu Mano (<span className="num-tabular text-arcade-ink">{view.my_hand.length}</span> /{" "}
               <span className="num-tabular">{view.mercy_limit}</span>)
             </span>
-            <div className="flex flex-wrap items-center gap-2">
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
               {canCallUno && (
                 <button
                   type="button"
@@ -811,7 +908,7 @@ export function GameTableView({
               {isMyTurn && view.phase.phase === "awaiting_play" && (
                 <span
                   className={[
-                    "rounded-lg border px-2.5 py-0.5 text-[11px] font-extrabold",
+                    "rounded-lg border px-2 py-0.5 text-[10px] font-extrabold sm:px-2.5 sm:text-[11px]",
                     playableCount > 0
                       ? "border-uno-green/70 bg-[#12261C] text-[#9EE6B8]"
                       : "border-uno-yellow/70 bg-[#252010] text-uno-yellow",
@@ -819,13 +916,14 @@ export function GameTableView({
                 >
                   {playableCount > 0
                     ? `${playableCount} jugable${playableCount === 1 ? "" : "s"}`
-                    : "Sin jugada — roba del mazo"}
+                    : "Roba del mazo"}
                 </span>
               )}
               {view.my_hand.length >= view.mercy_limit - 5 && (
-                <span className="inline-flex items-center gap-1.5 rounded-lg border border-uno-red bg-[#281016] px-2.5 py-0.5 text-[11px] font-black text-[#F6F4EC]">
+                <span className="inline-flex items-center gap-1 rounded-lg border border-uno-red bg-[#281016] px-2 py-0.5 text-[10px] font-black text-[#F6F4EC] sm:gap-1.5 sm:px-2.5 sm:text-[11px]">
                   <MercySkullIcon className="h-3.5 w-3.5 text-uno-red" />
-                  ¡Cuidado con la Mercy Rule ({view.mercy_limit})!
+                  <span className="hidden sm:inline">¡Cuidado con la Mercy Rule ({view.mercy_limit})!</span>
+                  <span className="sm:hidden">Peligro {view.mercy_limit}</span>
                 </span>
               )}
             </div>
@@ -835,8 +933,8 @@ export function GameTableView({
             ref={handContainerRef}
             className={
               needsHandScroll
-                ? "hand-scroll w-full overflow-x-auto overflow-y-hidden pb-7 pt-8"
-                : "w-full overflow-visible pb-7 pt-8"
+                ? "hand-scroll w-full overflow-x-auto overflow-y-hidden pb-3 pt-4 sm:pb-7 sm:pt-8"
+                : "w-full overflow-visible pb-3 pt-4 sm:pb-7 sm:pt-8"
             }
           >
             <div className="mx-auto flex w-max items-end px-4">
@@ -905,6 +1003,36 @@ export function GameTableView({
         impactSignal={impactSignal}
         flightBurst={flightBurst}
       />
+
+      {/* Mobile Feed Drawer Modal (< lg) */}
+      {mobileFeedOpen && (
+        <div
+          className="fixed inset-0 z-40 flex items-end justify-center bg-[#06090D]/80 p-3 lg:hidden"
+          onClick={() => setMobileFeedOpen(false)}
+        >
+          <div
+            className="arcade-panel flex max-h-[70dvh] w-full max-w-md flex-col gap-3 rounded-3xl p-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <span className="font-display text-sm font-black uppercase tracking-wide text-arcade-ink">
+                Últimas Jugadas ({feed.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileFeedOpen(false)}
+                aria-label="Cerrar historial"
+                className="rounded-xl border border-arcade-bevel bg-arcade-panelInset p-1.5 text-arcade-inkMuted hover:text-arcade-ink"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="min-h-0 flex-1 overflow-hidden">
+              <EventFeed items={feed} />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modals */}
       <ColorPickerModal

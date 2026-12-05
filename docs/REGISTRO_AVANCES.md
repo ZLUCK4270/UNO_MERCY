@@ -287,6 +287,28 @@ Documento vivo para todo el equipo de desarrollo. Aquí se registra **cada avanc
 
 ---
 
+### Avance #11 — Separación de Portal Web / App Instalada, Mesa Móvil Cero-Scroll e Insets Android
+
+- **Fecha:** 2026-12-04
+- **Rama sugerida:** `Luciano`
+- **Objetivo:** Separar la portada de descargas (`LandingPortalView` para navegadores) de la app instalada (`GameHubView` sin instaladores redundantes), rediseñar el Hub en móvil con pestañas (`Jugar`/`Ranking`/`Historial`), eliminar el scroll vertical en la mesa de juego móvil, corregir el cruce del `+4 Mínimo` y aplicar `WindowInsetsCompat` en Android.
+
+#### Documentación modular del apartado
+- [`docs/avances/02-mesa-hud-y-responsive.md`](./avances/02-mesa-hud-y-responsive.md)
+- [`docs/avances/07-web-solo-bots-e-instaladores.md`](./avances/07-web-solo-bots-e-instaladores.md)
+
+#### Archivos creados y modificados
+- `apps/client/src-tauri/gen/android/app/src/main/java/com/unomercy/gamehub/MainActivity.kt` y `src/index.css`: soporte nativo `systemBars() | displayCutout()` y clase `.safe-area-shell`.
+- `apps/client/src/utils/appContext.ts`, `src/__tests__/appContext.test.ts`, `src/views/LandingPortalView.tsx` y `src/App.tsx`: arranque separado entre navegador web y app instalada.
+- `apps/client/src/views/GameHubView.tsx`: eliminación del bloque de descargas en Hub, pestañas móviles (`Jugar`/`Ranking`/`Historial`) y layout completo en escritorio.
+- `apps/client/src/views/GameTableView.tsx` y `src/components/PlayerBadge.tsx`: mesa `h-[100dvh] overflow-hidden` sin scroll en móvil, *ticker* + modal `Jugadas`, franja rápida de turno/acciones y separación limpia entre `+N Mínimo` y la pila de descarte.
+- `apps/client/src/views/OfflineSetupView.tsx` y `OnlineLobbyView.tsx`: **Mesa Previa** visual en setup contra bots y panel **Servidor / LAN** colapsable en lobby online.
+
+#### Evidencia de Tests Ejecutados
+- `apps/client`: `npm.cmd run typecheck` OK (`0 errores`) · `npm.cmd test` (**8 archivos / 27 passed; 0 failed**) · `npm.cmd run build` OK (`vite build`, `exit 0`, 5.91s).
+
+---
+
 ## 3. Plantilla para Nuevos Avances (Copiar en cada PR / Commit)
 
 ```markdown
